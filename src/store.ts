@@ -9,10 +9,11 @@ export interface Goal { text: string; each?: 'card' | 'finish' | 'pokemon'; orde
 export interface Page { slots: (Slot | null)[] }
 export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[]; goal?: Goal }
 export type Source = 'tcgplayer' | 'cardmarket';
-export interface State { version: 1; binders: Binder[]; target: string | null; source: Source; currency: string; /** what the scanner looks for */ languages: string[] }
+export interface State { version: 1; binders: Binder[]; target: string | null; source: Source; currency: string; /** what the scanner looks for */ languages: string[];
+  /** how the Pokédex shows each Pokémon */ dexLook: 'name' | 'sprite' | 'picture'; dexView: 'list' | 'grid' }
 
 const KEY = 'bindr';
-const blank: State = { version: 1, binders: [], target: null, source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese'] };
+const blank: State = { version: 1, binders: [], target: null, source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese'], dexLook: 'sprite', dexView: 'list' };
 
 export function parseState(text: string): State {
   const s = JSON.parse(text);

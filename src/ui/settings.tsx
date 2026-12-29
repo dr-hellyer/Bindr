@@ -4,6 +4,7 @@ import { scanner } from '../scanner';
 import { fromText, keepPhotos, readPhoto, toText } from '../photos';
 import { PAGE, PAGE_LANGUAGES } from '../site';
 import { ask } from './ask';
+import { DexImage } from './bits';
 import { parseState, photosUsed, state, update, type Source } from '../store';
 
 export function Settings() {
@@ -54,6 +55,11 @@ export function Settings() {
               scanner.stop();
             }} /><span>{name}</span><small>{mb} MB</small></label>); })}</div></fieldset>
         <p class="hint">Turn on only the ones you collect. The same card in two languages looks nearly alike, so every extra language makes mix-ups more likely.</p>
+        <fieldset><legend>Pokédex layout</legend>
+          <div class="looks">{([['name', 'Name only'], ['sprite', 'Name and sprite'], ['picture', 'Name and picture']] as const).map(([id, text]) => (
+            <label class={state.dexLook === id ? 'on' : ''}><input type="radio" name="look" checked={state.dexLook === id} onChange={() => update((s) => { s.dexLook = id; })} />
+              <span class="look">{id === 'name' ? <b>Aa</b> : <><DexImage dex={6} kind={id} /><DexImage dex={9} kind={id} missing /></>}</span>{text}</label>))}</div></fieldset>
+        <p class="hint">Pokémon you don't have yet show as silhouettes. Switch between list and grid on the Pokédex page.</p>
         <h2>Backup</h2>
         <p class="hint">Your binders are kept in this browser only. Save a copy now and then, or to move to another phone.</p>
         <div class="row"><button class="btn" onClick={save}>Save backup</button>
@@ -61,7 +67,7 @@ export function Settings() {
         {note && <p role="status">{note}</p>}
         <h2>About</h2>
         {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace > 0 && `, ${Math.round(scanner.pace)} ms a frame`}.</p>}
-        <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. {PAGE && 'Sample binder photos by CardCorpus, CC BY 4.0. '}Scanning happens on your phone; photos are never uploaded. Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
+        <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Pokémon sprites, artwork and types from <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokéAPI</a>; the images belong to The Pokémon Company. {PAGE && 'Sample binder photos by CardCorpus, CC BY 4.0. '}Scanning happens on your phone; photos are never uploaded. Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
       </div>
     </main>
   );

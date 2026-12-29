@@ -134,7 +134,7 @@ function PocketPicker({ binder, card, slot, close, put }: { binder: Binder; card
             const c = byKey.get(s?.card ?? s?.want ?? ''), who = c?.name ?? s?.manual?.name ?? (s?.missing ? nameOf(s.dex ?? dex(i)) : undefined), mine = n === best.page && i === best.at;
             return <button class={`pocket${s?.missing ? ' kept' : ''}${mine ? ' best' : ''}`} onClick={() => choose({ page: n, at: i })}
               aria-label={`Pocket ${i + 1}: ${!s ? 'empty' : s.missing ? `kept for ${who ?? 'a card to find'}` : who ?? 'not recognised'}${mine ? ', suggested' : ''}`}>
-              {s ? <CardImage card={c} photo={s.photo} name={who} dim={s.missing} /> : <span class="art hole">{i + 1}</span>}</button>; })}
+              {s ? <CardImage card={c} photo={s.photo} name={who} dex={c ? undefined : s.missing ? s.dex ?? dex(i) : null} dim={s.missing} /> : <span class="art hole">{i + 1}</span>}</button>; })}
         </div></div>); }} />
     </Sheet>
   );
@@ -245,7 +245,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
           {binder.pages[n].slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined, want = s?.want ? byKey.get(s.want) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
             <button class={`pocket${moving?.page === n && moving.at === i ? ' held' : ''}${s?.missing ? ' kept' : ''}`} onClick={() => tap(i)}
               aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s?.missing ? `Still to find${want || nameOf(dex(i)) ? `: ${want?.name ?? nameOf(dex(i))}` : ''}` : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
-              {s ? <CardImage card={c ?? want} photo={s.photo} name={s.manual?.name ?? (s.missing ? nameOf(dex(i)) : undefined)} dim={s.missing} /> : <span class="art hole">+</span>}
+              {s ? <CardImage card={c ?? want} photo={s.photo} name={s.manual?.name ?? (s.missing ? nameOf(dex(i)) : undefined)} dex={c || want ? undefined : s.missing ? dex(i) : null} dim={s.missing} /> : <span class="art hole">+</span>}
               {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : s.missing ? <span class="need">Need {want?.name ?? nameOf(dex(i)) ?? 'this card'}{want && <><small>{setName(want)}{s.variant && `, ${want.variants.find((x) => x.id === s.variant)?.label}`}</small><PriceTag slot={{ card: want.key, variant: s.variant }} /></>}</span> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
             </button>); })}
         </div></div>; }} />

@@ -67,3 +67,7 @@ Pokémon names and card pictures belong to Nintendo, Creatures, GAME FREAK and T
 ## Binder goals
 
 `src/goal.ts` reads a goal in plain words and finds its cards, without a server. Pokémon types, families and regional forms come from [PokéAPI](https://github.com/PokeAPI/pokeapi) (`scripts/build-species.mjs`).
+
+## Pokédex pictures
+
+`public/dex/` holds sprites and artwork, one sheet per generation, made by `scripts/build-dex.py` from [PokeAPI/sprites](https://github.com/PokeAPI/sprites). The images belong to The Pokémon Company.

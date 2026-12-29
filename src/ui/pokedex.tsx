@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
-import { byDex, byKey, languageName, loaded, plain, species, type Card } from '../catalog';
-import { state } from '../store';
-import { CardImage, setName } from './bits';
+import { byDex, byKey, languageName, loaded, nameOf, plain, species, type Card } from '../catalog';
+import { state, update } from '../store';
+import { CardImage, DexImage, setName, Sheet } from './bits';
 
 export function ownedCards(): Map<string, number> {
   const n = new Map<string, number>();
@@ -24,12 +24,16 @@ export function Pokedex() {
   const [only, setOnly] = useState<'all' | 'have' | 'missing'>('all');
   const cardsOf = (dex: number) => (byDex.get(dex) ?? []).filter((c) => !language || c.language === language);
   const [open, setOpen] = useState<number | null>(null);
+  const look = state.dexLook;
   const list = species.filter((s) => (!gen || s.gen === gen) && (only === 'all' || (only === 'have') === have.has(s.dex))
     && (!text || plain(s.name).includes(plain(text)) || String(s.dex) === text));
   return (
     <main class="screen">
       <header class="top"><h1>Pokédex</h1><span class="tally"><b>{have.size}</b> of {species.length}</span></header>
       <div class="bar"><i style={{ width: `${(have.size / species.length) * 100}%` }} /></div>
+      <div class="either view" role="radiogroup" aria-label="View">
+        {([['list', 'List'], ['grid', 'Grid']] as const).map(([v, text]) => <button role="radio" aria-checked={state.dexView === v} class={state.dexView === v ? 'on' : ''}
+          onClick={() => { setOpen(null); update((s) => { s.dexView = v; }); }}>{text}</button>)}</div>
       <div class="filters">
         <input type="search" placeholder="Name or number" aria-label="Search Pokémon" value={text} onInput={(e) => setText(e.currentTarget.value)} />
         <select aria-label="Generation" value={gen} onChange={(e) => setGen(+e.currentTarget.value)}>
@@ -40,14 +44,24 @@ export function Pokedex() {
           <option value="">Every language</option>{loaded.map((l) => <option value={l.language}>{languageName(l.language)}</option>)}</select>}
       </div>
       {!list.length && <p class="count">{only === 'have' && !have.size ? 'Nothing yet. Pokémon appear here as you save pages.' : 'No Pokémon matches.'}</p>}
-      <ul class="dex">
+      {state.dexView === 'list' ? <ul class={`dex ${look}`}>
         {list.map((s) => { const n = have.get(s.dex) ?? 0, all = cardsOf(s.dex).length; return (
           <li key={s.dex} class={n ? 'have' : ''}>
             <button aria-expanded={open === s.dex} onClick={() => setOpen(open === s.dex ? null : s.dex)}>
+              {look !== 'name' && <DexImage dex={s.dex} kind={look} missing={!n} />}
               <span class="no">{String(s.dex).padStart(4, '0')}</span><b>{s.name}</b><small>{n} / {all} cards</small><span class="caret">›</span></button>
             {open === s.dex && <EveryCard cards={cardsOf(s.dex)} owned={owned} />}
           </li>); })}
-      </ul>
+      </ul> : <ul class={`dex-grid ${look}`}>
+        {list.map((s) => { const n = have.get(s.dex) ?? 0; return (
+          <li key={s.dex} class={n ? 'have' : ''}>
+            <button onClick={() => setOpen(s.dex)} aria-label={`${s.name}, ${n ? `${n} card${n === 1 ? '' : 's'}` : 'missing'}`}>
+              {look !== 'name' && <DexImage dex={s.dex} kind={look} missing={!n} />}
+              <span class="no">{String(s.dex).padStart(4, '0')}</span><b>{s.name}</b></button></li>); })}
+      </ul>}
+      {state.dexView === 'grid' && open !== null && <Sheet key={open} title={nameOf(open)!} close={() => setOpen(null)}>
+        <p class="count">{have.get(open) ?? 0} of {cardsOf(open).length} cards</p>
+        <EveryCard cards={cardsOf(open)} owned={owned} /></Sheet>}
     </main>
   );
 }
