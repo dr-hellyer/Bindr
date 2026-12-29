@@ -10,6 +10,7 @@ import { fitPage, rescanned, samePage, state, update, type Binder, type Slot } f
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
 import { inferGrid, snapSize, soloCard } from '../vision/grid';
 import type { Seen } from '../vision/worker';
+import { BackupReminder } from './backup';
 import { AddTo, NewBinder, placeCard, WrongSize } from './binders';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { wanted } from './goal';
@@ -313,6 +314,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       {!PAGE && <div class="demo" aria-hidden="true">{DEMO.map((k) => { const c = byKey.get(k); return c && (
         <span key={k}><CardImage card={c} /><span class="tag"><b>{c.name}</b><PriceTag slot={{ card: k, variant: c.variants[0].id }} /></span></span>); })}</div>}
       <div class="intro">
+        <BackupReminder />
         <h1>Point at a page.<br />See every card.</h1>
         <p>Bindr names and prices the whole binder page while you hold the phone over it. Show it one card to scan just that card.</p>
         {camError && <p class="error" role="alert">{camError}</p>}

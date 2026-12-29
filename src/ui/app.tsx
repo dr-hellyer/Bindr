@@ -3,6 +3,7 @@ import { loadCatalog, pictures } from '../catalog';
 import { onPrices } from '../prices';
 import { scanner } from '../scanner';
 import { dropUnused } from '../photos';
+import { markSaved } from '../backup';
 import { file, PAGE } from '../site';
 import { adopt, isNew, languagesInUse, parseState, photosUsed, state, useStore } from '../store';
 import { Binders } from './binders';
@@ -26,7 +27,7 @@ const loadExtras = () => (extras ??= !PAGE ? Promise.resolve() : (async () => {
   const sheet = new URL(file('pics/sheet.webp'), location.href).href;
   (ids as string[]).forEach((id, i) => pictures.set(id,
     `background:url("${sheet}") ${(i % cols) / (cols - 1) * 100}% ${Math.floor(i / cols) / (rows - 1) * 100}% / ${cols * 100}% ${rows * 100}%`));
-  if (isNew) adopt(parseState(await (await fetch(file('samples/binders.json'))).text()));
+  if (isNew) { adopt(parseState(await (await fetch(file('samples/binders.json'))).text())); markSaved(null); /* samples need no backup */ }
 })().catch(() => {}));
 
 export function App() {

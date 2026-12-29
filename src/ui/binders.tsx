@@ -9,6 +9,7 @@ import { Swipe } from './swipe';
 import { CardImage, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { keepPhotos } from '../photos';
 import { ask } from './ask';
+import { BackupReminder } from './backup';
 import { Picker } from './picker';
 
 type Open = { binder: string; page: number } | null;
@@ -177,6 +178,7 @@ export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => v
   return (
     <main class="screen">
       <header class="top"><h1>Binders</h1><button class="btn small" onClick={() => setAdding(true)}>New binder</button></header>
+      <BackupReminder />
       {all.length > 0 && <p class="worth"><b>{sum.text}</b> across {plural(all.length, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
       {!state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>
         <button class="btn" onClick={() => setAdding(true)}>New binder</button></div>}

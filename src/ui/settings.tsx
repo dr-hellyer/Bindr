@@ -1,41 +1,22 @@
 import { useState } from 'preact/hooks';
 import { LANGUAGES } from '../catalog';
 import { scanner } from '../scanner';
-import { fromText, keepPhotos, readPhoto, toText } from '../photos';
 import { PAGE, PAGE_LANGUAGES } from '../site';
+import { openBackup, saveBackup } from '../backup';
 import { ask } from './ask';
+import { lastBackup, SAVED } from './backup';
 import { DexImage } from './bits';
-import { parseState, photosUsed, state, update, type Source } from '../store';
+import { state, update, type Source } from '../store';
 
 export function Settings({ showTour }: { showTour: () => void }) {
   const [note, setNote] = useState('');
-  const save = async () => {
-    const filename = `bindr-${new Date().toLocaleDateString('en-CA')}.json`;
-    const photos: Record<string, string> = {};
-    for (const id of photosUsed(state)) { const b = await readPhoto(id); if (b) photos[id] = await toText(b); }
-    const data = JSON.stringify({ ...state, photos });
-    if (PAGE) {
-      try {
-        const downloads = await (window as any).claude?.use('downloads');
-        if (!downloads) throw new Error();
-        await downloads.save({ filename, data });
-      } catch { setNote('The backup was not saved.'); }
-      return;
-    }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
+  const save = async () => { const r = await saveBackup(); setNote(r === 'saved' ? SAVED : r === 'failed' ? 'The backup was not saved.' : ''); };
   const load = async (file?: File) => {
     if (!file) return;
     try {
-      const text = await file.text(), s = parseState(text);
-      const photos = new Map(Object.entries((JSON.parse(text).photos ?? {}) as Record<string, string>).map(([id, t]) => [id, fromText(t)]));
+      const { state: s, use } = await openBackup(file);
       if (state.binders.length && !(await ask(`Replace your ${state.binders.length} binders with the ${s.binders.length} in this file?`, 'Replace'))) return;
-      await keepPhotos(photos);
-      update((d) => Object.assign(d, s));
+      await use();
       setNote(`Restored ${s.binders.length} binders.`);
     } catch (e) { setNote(e instanceof SyntaxError ? 'That file is not a Bindr backup.' : (e as Error).message); }
   };
@@ -61,7 +42,7 @@ export function Settings({ showTour }: { showTour: () => void }) {
               <span class="look">{id === 'name' ? <b>Aa</b> : <><DexImage dex={6} kind={id} /><DexImage dex={9} kind={id} missing /></>}</span>{text}</label>))}</div></fieldset>
         <p class="hint">Pokémon you don't have yet show as silhouettes. On the Pokédex page you can switch between list and grid, or track sets instead.</p>
         <h2>Backup</h2>
-        <p class="hint">Your binders are kept in this browser only. Save a copy now and then, or to move to another phone.</p>
+        <p class="hint">Your binders are kept in this browser only. Save a copy now and then, or to move to another phone. {lastBackup() && <b>{lastBackup()}</b>}</p>
         <div class="row"><button class="btn" onClick={save}>Save backup</button>
           <label class="btn quiet file">Restore backup<input type="file" accept="application/json,.json" onChange={(e) => { load(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
         {note && <p role="status">{note}</p>}
