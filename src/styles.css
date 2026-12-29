@@ -67,7 +67,7 @@ input::placeholder { color: var(--soft); }
 .intro h1 { font-size: 42px; line-height: 1.04; font-weight: 600; letter-spacing: -.02em; }
 .intro > p:not(.hint) { max-width: 34ch; margin-bottom: 10px; }
 
-.scan { position: fixed; inset: 0 0 var(--tabs); background: #000; overflow: hidden; }
+.scan { position: fixed; inset: 0 0 var(--tabs); background: #1d3a8c; overflow: hidden; }
 .scan video, .scan .still, .overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 .scan video, .scan .still { object-fit: contain; }
 .overlay { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
@@ -77,7 +77,7 @@ input::placeholder { color: var(--soft); }
 .sum b { font: 600 24px/1.1 "Barlow Condensed", sans-serif; color: var(--accent); font-variant-numeric: tabular-nums; }
 .round { width: 44px; height: 44px; border-radius: 50%; background: rgba(15,28,69,.86); text-align: center; font-size: 17px; flex: none; }
 .round.on { background: var(--accent); color: var(--on); }
-.scan-foot { position: absolute; inset: auto 0 0; padding: 30px 12px 12px; background: linear-gradient(transparent, rgba(0,0,0,.8)); pointer-events: none; }
+.scan-foot { position: absolute; inset: auto 0 0; padding: 30px 12px 12px; background: linear-gradient(transparent, rgba(15,28,69,.92) 45%); pointer-events: none; }
 .scan-foot .hint { text-align: center; margin-bottom: 8px; color: var(--ink); text-shadow: 0 1px 4px #000; }
 .scan-foot .row { pointer-events: auto; flex-wrap: nowrap; }
 .scan-foot select { flex: 1; background: var(--sleeve); }
