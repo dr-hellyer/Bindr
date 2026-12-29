@@ -24,15 +24,18 @@ function read(): State {
 }
 
 export let state = read();
+/** Nothing saved here yet: the test page then starts with the sample binders. */
+export const isNew = state === blank;
+export const adopt = (s: State) => update((d) => Object.assign(d, s));
 const listeners = new Set<() => void>();
 
 export function update(change: (draft: State) => void): void {
   const draft = structuredClone(state);
   change(draft);
   state = draft;
-  localStorage.setItem(KEY, JSON.stringify(state));
+  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage blocked: kept until the page closes */ }
   // without this the browser may clear a collection when the phone is short on space
-  navigator.storage?.persist?.().catch(() => {});
+  navigator.storage?.persist?.()?.catch(() => {});
   listeners.forEach((f) => f());
 }
 

@@ -1,3 +1,5 @@
+import { PAGE } from './site';
+
 export interface Variant { id: string; label: string }
 export interface Card {
   i: number; key: string; set: number; name: string; number: string;
@@ -82,4 +84,6 @@ export function searchCards(text: string, set: number | null, dex: number | null
   return from.filter((c) => (set === null || c.set === set) && (!language || c.language === language) && terms.every((t) => hay[c.i].includes(t)));
 }
 
-export const picture = (id: string, width: 240 | 480 | 960 = 240) => `https://img.cardcorpus.com/s1/${width}/${id}.avif`;
+/** On the test page, the pictures it carries. */
+export const pictures = new Map<string, string>();
+export const picture = (id: string, width: 240 | 480 | 960 = 240) => PAGE ? pictures.get(id) ?? '' : `https://img.cardcorpus.com/s1/${width}/${id}.avif`;

@@ -1,14 +1,25 @@
 import { useState } from 'preact/hooks';
 import { LANGUAGES } from '../catalog';
 import { scanner } from '../scanner';
+import { PAGE, PAGE_LANGUAGES } from '../site';
+import { ask } from './ask';
 import { parseState, state, update, type Source } from '../store';
 
 export function Settings() {
   const [note, setNote] = useState('');
-  const save = () => {
+  const save = async () => {
+    const filename = `bindr-${new Date().toLocaleDateString('en-CA')}.json`;
+    if (PAGE) {
+      try {
+        const downloads = await (window as any).claude?.use('downloads');
+        if (!downloads) throw new Error();
+        await downloads.save({ filename, data: JSON.stringify(state) });
+      } catch { setNote('The backup was not saved.'); }
+      return;
+    }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
-    a.download = `bindr-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -16,7 +27,7 @@ export function Settings() {
     if (!file) return;
     try {
       const s = parseState(await file.text());
-      if (state.binders.length && !confirm(`Replace your ${state.binders.length} binders with the ${s.binders.length} in this file?`)) return;
+      if (state.binders.length && !(await ask(`Replace your ${state.binders.length} binders with the ${s.binders.length} in this file?`, 'Replace'))) return;
       update((d) => Object.assign(d, s));
       setNote(`Restored ${s.binders.length} binders.`);
     } catch (e) { setNote(e instanceof SyntaxError ? 'That file is not a Bindr backup.' : (e as Error).message); }
@@ -29,9 +40,9 @@ export function Settings() {
           <option value="tcgplayer">TCGplayer market price</option><option value="cardmarket">Cardmarket trend</option></select></label>
         <label>Currency<select value={state.currency} onChange={(e) => { const v = e.currentTarget.value; update((s) => { s.currency = v; }); }}>
           {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY'].map((c) => <option>{c}</option>)}</select></label>
-        <p class="hint">eBay sold listings and PriceCharting open from a card's details. Neither lets a web app read its prices for free.</p>
+        <p class="hint">eBay sold listings and PriceCharting open from a card's details. Neither lets a web app read its prices for free.{PAGE && ' This test page uses prices from 29 December 2026.'}</p>
         <fieldset><legend>Languages to scan</legend>
-          <div class="langs">{LANGUAGES.map(([id, name, , mb]) => { const on = state.languages.includes(id); return (
+          <div class="langs">{LANGUAGES.filter((l) => !PAGE || PAGE_LANGUAGES.includes(l[0])).map(([id, name, , mb]) => { const on = state.languages.includes(id); return (
             <label class={on ? 'on' : ''}><input type="checkbox" checked={on} disabled={on && state.languages.length === 1} onChange={() => {
               update((s) => { s.languages = on ? s.languages.filter((l) => l !== id) : LANGUAGES.map((l) => l[0]).filter((l) => l === id || s.languages.includes(l)); });
               scanner.stop();
@@ -44,7 +55,7 @@ export function Settings() {
         {note && <p role="status">{note}</p>}
         <h2>About</h2>
         {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace > 0 && `, ${Math.round(scanner.pace)} ms a frame`}.</p>}
-        <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Scanning happens on your phone; photos are never uploaded. Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
+        <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. {PAGE && 'Sample binder photos by CardCorpus, CC BY 4.0. '}Scanning happens on your phone; photos are never uploaded. Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
       </div>
     </main>
   );

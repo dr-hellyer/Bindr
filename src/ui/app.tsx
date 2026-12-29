@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'preact/hooks';
-import { loadCatalog } from '../catalog';
+import { loadCatalog, pictures } from '../catalog';
 import { onPrices } from '../prices';
 import { scanner } from '../scanner';
-import { languagesInUse, useStore } from '../store';
+import { file, PAGE } from '../site';
+import { adopt, isNew, languagesInUse, parseState, useStore } from '../store';
 import { Binders } from './binders';
 import { Pokedex } from './pokedex';
 import { Scan } from './scan';
@@ -16,6 +17,14 @@ const TABS: [Tab, string, string][] = [
   ['settings', 'Settings', 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4'],
 ];
 
+/** The test page's pictures, and on a first visit its sample binders. */
+let extras: Promise<void> | undefined;
+const loadExtras = () => (extras ??= !PAGE ? Promise.resolve() : (async () => {
+  const [list, all] = await Promise.all([fetch(file('pics/list.json')).then((r) => r.json()), fetch(file('pics/all.bin')).then((r) => r.arrayBuffer())]);
+  for (const [id, from, to] of list) pictures.set(id, URL.createObjectURL(new Blob([all.slice(from, to)], { type: 'image/webp' })));
+  if (isNew) adopt(parseState(await (await fetch(file('samples/binders.json'))).text()));
+})().catch(() => {}));
+
 export function App() {
   const languages = languagesInUse(useStore()).join();
   const [, bump] = useState(0);
@@ -25,7 +34,7 @@ export function App() {
   useEffect(() => onPrices(() => bump((n) => n + 1)), []);
   useEffect(() => {
     let off = false;
-    loadCatalog(languages.split(',')).then(() => { if (!off) { scanner.stop(); /* card numbers have moved */ setReady(true); bump((n) => n + 1); } }, (e) => { if (!off) setReady(e.message); });
+    loadExtras().then(() => loadCatalog(languages.split(','))).then(() => { if (!off) { scanner.stop(); /* card numbers have moved */ setReady(true); bump((n) => n + 1); } }, (e) => { if (!off) setReady(e.message); });
     return () => { off = true; };
   }, [languages]);
 

@@ -34,14 +34,14 @@ async function fetchAll(base: string, names: string[]): Promise<ArrayBuffer[]> {
   const sizes: Record<string, number> = await (await fetch(`${base}models/sizes.json`, { cache: 'no-cache' })).json();
   const total = names.reduce((s, n) => s + sizes[n], 0);
   let done = 0;
-  const cache = await caches?.open('bindr-models').catch(() => undefined);
+  const cache = await Promise.resolve().then(() => caches.open('bindr-models')).catch(() => undefined);
   return Promise.all(names.map(async (n) => {
-    const url = new URL(`${base}models/${n}?v=${sizes[n]}`, self.location.href).href;
-    let res = await cache?.match(url);
+    const url = new URL(`${base}models/${n}`, self.location.href).href, key = `${url}?v=${sizes[n]}`;
+    let res = await cache?.match(key);
     if (!res) {
       res = await fetch(url);
       if (!res.ok) throw new Error(`Could not download ${n} (${res.status})`);
-      cache?.put(url, res.clone()).catch(() => {});
+      cache?.put(key, res.clone()).catch(() => {});
     }
     const reader = res.body!.getReader(), parts: Uint8Array[] = [];
     let size = 0;

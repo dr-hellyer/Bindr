@@ -4,6 +4,7 @@ import { slotPrice, total } from '../prices';
 import { addBinder, emptyPage, state, update, type Binder, type Slot } from '../store';
 import { SIZES } from '../vision/grid';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { ask } from './ask';
 import { Picker } from './picker';
 
 type Open = { binder: string; page: number } | null;
@@ -121,8 +122,8 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
         <form class="form" onSubmit={(e) => { e.preventDefault(); const n = String(new FormData(e.currentTarget).get('name')).trim(); if (n) edit((b) => { b.name = n; }); setEditing(false); }}>
           <label>Name<input name="name" value={binder.name} required /></label><button class="btn">Save name</button></form>
         <div class="row">
-          {binder.pages.length > 0 && <button class="btn quiet danger" onClick={() => { if (confirm(`Delete page ${page + 1} and its cards?`)) { edit((b) => { b.pages.splice(page, 1); }); go(Math.max(0, page - 1)); setEditing(false); } }}>Delete page {page + 1}</button>}
-          <button class="btn quiet danger" onClick={() => { if (confirm(`Delete ${binder.name} and all its pages?`)) { back(); update((s) => { s.binders = s.binders.filter((b) => b.id !== binder.id); if (s.target === binder.id) s.target = null; }); } }}>Delete binder</button>
+          {binder.pages.length > 0 && <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete page ${page + 1} and its cards?`, 'Delete page')) { edit((b) => { b.pages.splice(page, 1); }); go(Math.max(0, page - 1)); setEditing(false); } }}>Delete page {page + 1}</button>}
+          <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete ${binder.name} and all its pages?`, 'Delete binder')) { back(); update((s) => { s.binders = s.binders.filter((b) => b.id !== binder.id); if (s.target === binder.id) s.target = null; }); } }}>Delete binder</button>
         </div></Sheet>}
     </main>
   );

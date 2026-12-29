@@ -1,4 +1,5 @@
 // Prices come from CardCorpus's daily feed of TCGplayer and Cardmarket.
+import { file, PAGE } from './site';
 import { sets, type Card } from './catalog';
 import { state, type Slot, type Source } from './store';
 
@@ -16,7 +17,7 @@ export const onPrices = (f: () => void) => { listeners.add(f); return () => { li
 const changed = () => listeners.forEach((f) => f());
 
 async function cached(url: string): Promise<any> {
-  const store = await globalThis.caches?.open('bindr-prices').catch(() => undefined);
+  const store = await Promise.resolve().then(() => globalThis.caches?.open('bindr-prices')).catch(() => undefined);
   const hit = await store?.match(url);
   if (hit && Date.now() - Number(hit.headers.get('x-at')) < FRESH) return hit.json();
   try {
@@ -31,7 +32,26 @@ async function cached(url: string): Promise<any> {
   }
 }
 
+/** The test page's own prices: { set: { card: { copy: [tcgplayer, cardmarket] } } }. */
+const packs = new Map<string, Promise<any>>();
+async function fromPack(set: string): Promise<SetPrices> {
+  const language = set.split('/')[0];
+  if (!packs.has(language)) packs.set(language, fetch(file(`prices/${language}.json`)).then((r) => r.json()));
+  const cards = (await packs.get(language))[set] ?? {}, out: SetPrices = {};
+  for (const c in cards) for (const v in cards[c]) {
+    const [t, m] = cards[c][v];
+    (out[c] ??= {})[v] = { ...(t != null && { tcgplayer: { price: t } }), ...(m != null && { cardmarket: { price: m } }) };
+  }
+  return out;
+}
+
 async function flush() {
+  if (PAGE) {
+    const ids = [...queue]; queue = new Set(); timer = 0;
+    for (const id of ids) got.set(id, await fromPack(id).catch(() => ({})));
+    rates ??= await fetch(file('prices/rates.json')).then((r) => r.json()).then((r) => ({ EUR: 1, ...r.rates }), () => null);
+    return changed();
+  }
   const ids = [...queue].sort();
   queue = new Set(); timer = 0;
   for (let i = 0; i < ids.length; i += 64) {

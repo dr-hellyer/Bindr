@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite --host",
     "build": "tsc --noEmit && vite build",
+    "build:page": "tsc --noEmit && vite build --mode page --outDir dist-page && node scripts/finish-page.mjs",
     "preview": "vite preview",
     "test": "vitest run"
   },

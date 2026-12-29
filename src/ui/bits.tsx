@@ -22,7 +22,7 @@ export function CardImage({ card, dim }: { card: Card; dim?: boolean }) {
   return (
     <span class={`art${dim ? ' dim' : ''}`}>
       <span class="art-name">{card.name}<small>{card.number}</small></span>
-      {card.picture && <img src={picture(card.picture)} alt="" crossOrigin="anonymous" loading="lazy" decoding="async"
+      {card.picture && picture(card.picture) && <img src={picture(card.picture)} alt="" crossOrigin="anonymous" loading="lazy" decoding="async"
         onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
     </span>
   );

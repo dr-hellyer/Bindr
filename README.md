@@ -15,6 +15,10 @@ npm run build    # static files in dist/
 
 A phone only allows the camera over **https**, so to try it on one, publish it: push to `main` on GitHub, then set **Settings > Pages > Source** to **GitHub Actions**. `.github/workflows/deploy.yml` does the rest.
 
+## The claude.ai test page
+
+`npm run build:page` builds `dist-page/`: the same app with sample scans, a price snapshot and three languages, because such a page cannot reach other sites. Its data comes from `scripts/build-page-data.py`.
+
 ## How scanning works
 
 Each frame goes through `src/vision/worker.ts`, off the main thread:

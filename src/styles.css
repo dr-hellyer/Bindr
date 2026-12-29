@@ -162,3 +162,12 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .caret { transition: transform .15s; }
 [aria-expanded=true] .caret { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+.samples { display: grid; gap: 10px; margin-bottom: 4px; }
+.samples > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.samples button { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--pocket); }
+.samples img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.samples span { position: absolute; inset: auto 0 0; padding: 7px 10px 8px; background: rgba(16,18,23,.88); font-weight: 500; font-size: 15px; line-height: 1.25; }
+.ask { width: min(88vw, 360px); padding: 20px; border: 0; border-radius: 14px; background: var(--sleeve); color: var(--ink); }
+.ask::backdrop { background: rgba(0,0,0,.6); }
+.ask p { margin-bottom: 18px; }

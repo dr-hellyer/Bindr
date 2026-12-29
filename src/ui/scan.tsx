@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { byKey, cards, LANGUAGES, languageTag, sets, type Card } from '../catalog';
 import { money, priceOf, slotPrice, total } from '../prices';
+import { file, PAGE } from '../site';
 import { scanner } from '../scanner';
 import { fitPage, samePage, state, update, type Slot } from '../store';
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
@@ -18,6 +19,9 @@ interface Fix { slot?: Slot; variant?: string }
 const DEMO = ['4', '2', '15', '10', '16', '7', '8', '3', '14'].map((n) => `english/base-set/${n}`);
 const NOTHING: View = { cards: [], width: 1, height: 1 };
 
+/** A page scanned earlier, with what the scanner said then. */
+interface Sample { name: string; photo: string; width: number; height: number; cards: (Omit<Seen, 'matches'> & { matches: { key: string; sim: number }[] })[] }
+
 export function Scan({ openPage }: { openPage: (binder: string, page: number) => void }) {
   const [, bump] = useState(0);
   const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null);
@@ -31,6 +35,9 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   const [making, setMaking] = useState(false);
   const [toast, setToast] = useState<{ text: string; go?: () => void } | null>(null);
   const [torch, setTorch] = useState<boolean | null>(null);
+  const [samples, setSamples] = useState<Sample[]>([]);
+  const [sample, setSample] = useState<Sample | null>(null);
+  useEffect(() => { if (PAGE) fetch(file('samples/scans.json')).then((r) => r.json()).then(setSamples, () => {}); }, []);
   const status = scanner.status;
 
   useEffect(() => { scanner.onStatus = () => bump((n) => n + 1); return () => { scanner.onStatus = () => {}; }; }, []);
@@ -52,7 +59,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       } catch (e) {
         if (off) return;
         const name = (e as Error).name;
-        setCamError(name === 'NotAllowedError' ? 'Bindr needs the camera. Allow it in your browser’s site settings, then try again.'
+        setCamError(name === 'NotAllowedError' ? PAGE ? 'The camera is off for this page. In the Claude app it is not available: open this page in your phone’s browser, or scan a photo.' : 'Bindr needs the camera. Allow it in your browser’s site settings, then try again.'
           : name === 'NotFoundError' ? 'No camera found. You can scan a photo instead.'
           : 'The camera did not open. It only works over https. You can scan a photo instead.');
         setMode('off');
@@ -80,7 +87,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   }, [mode, status.state]);
 
   useEffect(() => {
-    if (mode !== 'photo' || !photo || status.state !== 'ready') return;
+    if (mode !== 'photo' || !photo || sample || status.state !== 'ready') return;
     let off = false;
     setView(NOTHING); setFixes(new Map());
     createImageBitmap(photo).then((b) => scanner.scan(b, true)).then((s) => {
@@ -188,7 +195,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
         });
         const fitted = fitPage(b, grid.rows, cols, cells);
         dropped += fitted.dropped;
-        const again = draft.pages.findLastIndex((p, i) => i >= draft.pages.length - 2 && samePage(p, fitted.page));
+        const again = draft.pages.findLastIndex((p) => samePage(p, fitted.page));
         const blank = draft.pages.findIndex((p) => p.slots.every((x) => !x));
         at = again >= 0 ? again : blank >= 0 ? blank : draft.pages.length;
         draft.pages[at] = fitted.page;
@@ -201,12 +208,19 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     setToast({ text: `Saved ${said.join(' and ')} of ${b.name}.${lost}`, go: () => openPage(binderId, at) });
   };
 
-  const start = (m: 'live') => { setCamError(''); setView(NOTHING); scanner.start(); setMode(m); };
-  const usePhoto = async (file?: File) => {
-    if (!file) return;
-    scanner.start();
+  const start = (m: 'live') => { setSample(null); setCamError(''); setView(NOTHING); scanner.start(); setMode(m); };
+  const openSample = async (s: Sample) => {
     try {
-      const full = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const bitmap = await createImageBitmap(await (await fetch(file(s.photo))).blob());
+      setFixes(new Map()); setSample(s); setPhoto(bitmap); setMode('photo');
+      setView({ width: s.width, height: s.height, cards: s.cards.map((c) => ({ ...c, matches: c.matches.flatMap((m) => { const card = byKey.get(m.key); return card ? [{ card: card.i, sim: m.sim }] : []; }) })) });
+    } catch { setCamError('That sample did not open. Try again.'); }
+  };
+  const usePhoto = async (chosen?: File) => {
+    if (!chosen) return;
+    setSample(null); scanner.start();
+    try {
+      const full = await createImageBitmap(chosen, { imageOrientation: 'from-image' });
       const k = Math.min(1, 3000 / Math.max(full.width, full.height));
       setPhoto(k < 1 ? await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: 'high' }) : full);
       setMode('photo');
@@ -225,13 +239,15 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
 
   if (mode === 'off') return (
     <main class="screen start">
-      <div class="demo" aria-hidden="true">{DEMO.map((k) => { const c = byKey.get(k); return c && (
-        <span key={k}><CardImage card={c} /><span class="tag"><b>{c.name}</b><PriceTag slot={{ card: k, variant: c.variants[0].id }} /></span></span>); })}</div>
+      {!PAGE && <div class="demo" aria-hidden="true">{DEMO.map((k) => { const c = byKey.get(k); return c && (
+        <span key={k}><CardImage card={c} /><span class="tag"><b>{c.name}</b><PriceTag slot={{ card: k, variant: c.variants[0].id }} /></span></span>); })}</div>}
       <div class="intro">
         <h1>Point at a page.<br />See every card.</h1>
         <p>Bindr names and prices the whole binder page while you hold the phone over it.</p>
         {camError && <p class="error" role="alert">{camError}</p>}
-        <button class="btn big" onClick={() => start('live')}>Start scanning</button>
+        {samples.length > 0 && <div class="samples"><b>Open a scanned page</b><div>{samples.map((s) => (
+          <button key={s.name} onClick={() => openSample(s)}><img src={file(s.photo)} alt="" /><span>{s.name}</span></button>))}</div></div>}
+        <button class={samples.length ? 'btn quiet' : 'btn big'} onClick={() => start('live')}>{PAGE ? 'Scan with the camera' : 'Start scanning'}</button>
         <PhotoButton text="Scan a photo" />
         <p class="hint">The first scan downloads the card scanner, about {40 + LANGUAGES.filter((l) => state.languages.includes(l[0])).reduce((s, l) => s + l[3], 0)} MB. After that it is stored on your phone. Choose the languages it knows in Settings.</p>
       </div>
@@ -253,8 +269,8 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
           track?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }).then(() => setTorch(!torch)).catch(() => {});
         }}>☀</button>}
       </div>
-      {status.state === 'loading' && <div class="load"><p>{status.share < 1 ? 'Downloading the card scanner' : 'Starting the card scanner'}</p><div class="bar"><i style={{ width: `${status.share * 100}%` }} /></div></div>}
-      {status.state === 'failed' && <div class="load" role="alert"><p>The scanner did not start.</p><small>{status.message}</small><button class="btn" onClick={() => scanner.retry()}>Try again</button></div>}
+      {!sample && status.state === 'loading' && <div class="load"><p>{status.share < 1 ? 'Downloading the card scanner' : 'Starting the card scanner'}</p><div class="bar"><i style={{ width: `${status.share * 100}%` }} /></div></div>}
+      {!sample && status.state === 'failed' && <div class="load" role="alert"><p>The scanner did not start.</p><small>{status.message}</small><button class="btn" onClick={() => scanner.retry()}>Try again</button></div>}
       {toast && <div class="toast" role="status"><span>{toast.text}</span>{toast.go && <button class="text-btn" onClick={toast.go}>View</button>}</div>}
       <div class="scan-foot">
         {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details.</p>}
@@ -265,7 +281,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
             <option value="new">New binder…</option>
           </select>
           <button class="btn" disabled={!known.length} onClick={() => (target ? savePage(target.id) : setMaking(true))}>Save page</button>
-          {mode === 'photo' && <PhotoButton text="Next photo" />}
+          {mode === 'photo' && !sample && <PhotoButton text="Next photo" />}
         </div>
       </div>
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); if (known.length) savePage(id); }} />}

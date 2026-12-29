@@ -11,5 +11,5 @@ export default defineConfig({
   plugins: [preact()],
   worker: { format: 'es' },
   optimizeDeps: { exclude: ['onnxruntime-web'] },
-  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+  build: { target: 'es2022', assetsInlineLimit: 40_000, chunkSizeWarningLimit: 1500 },
 });
