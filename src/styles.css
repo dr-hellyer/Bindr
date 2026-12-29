@@ -80,7 +80,7 @@ input::placeholder { color: var(--soft); }
 
 .art { position: relative; display: block; aspect-ratio: 63 / 88; border-radius: 4.5% / 3.3%; background: var(--pocket); overflow: hidden; }
 .art i, .art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.art.dim i, .art.dim img { filter: grayscale(1) brightness(.4); }
+.art.dim i, .art.dim img { filter: grayscale(1) brightness(.72); }
 .art-name { position: absolute; inset: 0; padding: 8% 7%; font: 600 13px/1.15 "Barlow Condensed", sans-serif; display: grid; align-content: space-between; overflow: hidden; }
 .art-name small { font-size: 12px; }
 .dim .art-name { color: var(--soft); }
