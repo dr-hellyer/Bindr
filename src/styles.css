@@ -344,3 +344,4 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .tour-binder .dots i { background: rgba(255,255,255,.4); } .tour-binder .dots i.on { background: #fff; }
 .one-card { background: var(--navy); } .one-card .price { background: var(--gold); width: auto; }
 .tour .touch { border-color: #fff; }
+@media (max-height: 640px) { .tour-art { min-height: 150px; padding-block: 8px; margin-bottom: 12px; } .tour-art > div { width: min(100%, 36dvh); } .tour-step > p { min-height: 0; margin-block: 6px 8px; } }
