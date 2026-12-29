@@ -77,6 +77,26 @@ export function squareToQuad(q: Quad): number[] {
   return [x1 - x0 + g * x1, x3 - x0 + h * x3, x0, y1 - y0 + g * y1, y3 - y0 + h * y3, y0, g, h];
 }
 
+/** One card, straightened, as a picture `cw` x `ch`. */
+export function cutCard(rgba: Uint8ClampedArray, w: number, h: number, quad: Quad, cw: number, ch: number): Uint8ClampedArray<ArrayBuffer> {
+  const [a, b, c, d, e, f, g, i] = squareToQuad(quad), out = new Uint8ClampedArray(cw * ch * 4);
+  const n = Math.max(1, Math.min(3, Math.round(widthOf(quad) / cw)));
+  for (let v = 0; v < ch; v++) for (let u = 0; u < cw; u++) {
+    const sum = [0, 0, 0];
+    for (let sy = 0; sy < n; sy++) for (let sx = 0; sx < n; sx++) {
+      const X = (u + (sx + 0.5) / n) / cw, Y = (v + (sy + 0.5) / n) / ch, z = g * X + i * Y + 1;
+      const px = Math.min(w - 1.001, Math.max(0, (a * X + b * Y + c) / z - 0.5)), py = Math.min(h - 1.001, Math.max(0, (d * X + e * Y + f) / z - 0.5));
+      const x0 = px | 0, y0 = py | 0, fx = px - x0, fy = py - y0, o = (y0 * w + x0) * 4, p = o + w * 4;
+      for (let k = 0; k < 3; k++)
+        sum[k] += (rgba[o + k] * (1 - fx) + rgba[o + 4 + k] * fx) * (1 - fy) + (rgba[p + k] * (1 - fx) + rgba[p + 4 + k] * fx) * fy;
+    }
+    const o = (v * cw + u) * 4;
+    for (let k = 0; k < 3; k++) out[o + k] = sum[k] / (n * n);
+    out[o + 3] = 255;
+  }
+  return out;
+}
+
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 export const EYE = 224;
 

@@ -171,3 +171,7 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .ask { width: min(88vw, 360px); padding: 20px; border: 0; border-radius: 14px; background: var(--sleeve); color: var(--ink); }
 .ask::backdrop { background: rgba(0,0,0,.6); }
 .ask p { margin-bottom: 18px; }
+.choices { display: grid; gap: 8px; margin-top: 16px; }
+.choices .btn { height: auto; padding-block: 10px; }
+.resize { margin: 18px 0; }
+.text-btn.danger { color: var(--red); margin-left: 16px; }

@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks';
 import { byKey } from '../catalog';
 import { slotPrice, total } from '../prices';
-import { addBinder, emptyPage, state, update, type Binder, type Slot } from '../store';
+import { addBinder, emptyPage, resized, state, update, type Binder, type Slot } from '../store';
 import { SIZES } from '../vision/grid';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { ask } from './ask';
@@ -12,25 +12,72 @@ const slotsOf = (b: Binder) => b.pages.flatMap((p) => p.slots).filter((s): s is 
 const worth = (slots: (Slot | null)[]) => total(slots.filter(Boolean).map((s) => slotPrice(s, (k) => byKey.get(k))));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
-export function NewBinder({ close, done, size }: { close: () => void; done: (id: string) => void; size?: { rows: number; cols: number } }) {
-  const options = size && !SIZES.some(([c, r]) => c === size.cols && r === size.rows) ? [...SIZES, [size.cols, size.rows]] : SIZES;
-  const [shape, setShape] = useState(size ? `${size.cols}x${size.rows}` : '3x3');
+type Size = { rows: number; cols: number };
+const isStandard = (s: Size) => SIZES.some(([c, r]) => c === s.cols && r === s.rows);
+
+function Shapes({ size, change }: { size: Size; change: (s: Size) => void }) {
+  const [custom, setCustom] = useState(!isStandard(size));
+  const number = (label: string, key: 'cols' | 'rows') => (
+    <label>{label}<input type="number" min="1" max="10" inputMode="numeric" value={size[key]}
+      onChange={(e) => change({ ...size, [key]: Math.max(1, Math.min(10, Math.round(+e.currentTarget.value) || 1)) })} /></label>);
+  return (
+    <>
+      <div class="shapes">{SIZES.map(([c, r]) => { const on = !custom && size.cols === c && size.rows === r; return (
+        <label class={on ? 'on' : ''}><input type="radio" name="shape" checked={on} onChange={() => { setCustom(false); change({ rows: r, cols: c }); }} />
+          <span class="mini" style={{ gridTemplateColumns: `repeat(${c}, 7px)` }}>{Array.from({ length: c * r }, () => <i />)}</span>{c} × {r}</label>); })}
+        <label class={custom ? 'on' : ''}><input type="radio" name="shape" checked={custom} onChange={() => setCustom(true)} />Other</label>
+      </div>
+      {custom && <div class="filters">{number('Across', 'cols')}{number('Down', 'rows')}</div>}
+    </>
+  );
+}
+
+export function NewBinder({ close, done, size }: { close: () => void; done: (id: string) => void; size?: Size }) {
+  const [shape, setShape] = useState<Size>(size ?? { rows: 3, cols: 3 });
   return (
     <Sheet title="New binder" close={close}>
       <form class="form" onSubmit={(e) => {
         e.preventDefault();
-        const [cols, rows] = shape.split('x').map(Number);
-        done(addBinder(String(new FormData(e.currentTarget).get('name') ?? ''), rows, cols));
+        done(addBinder(String(new FormData(e.currentTarget).get('name') ?? ''), shape.rows, shape.cols));
       }}>
         <label>Name<input name="name" placeholder={`Binder ${state.binders.length + 1}`} autocomplete="off" /></label>
-        <fieldset><legend>Pockets on a page{size ? ' (detected from your scan)' : ''}</legend>
-          <div class="shapes">{options.map(([c, r]) => { const v = `${c}x${r}`; return (
-            <label class={shape === v ? 'on' : ''}><input type="radio" name="shape" value={v} checked={shape === v} onChange={() => setShape(v)} />
-              <span class="mini" style={{ gridTemplateColumns: `repeat(${c}, 7px)` }}>{Array.from({ length: c * r }, () => <i />)}</span>{c} × {r}</label>); })}
-          </div>
-        </fieldset>
+        <fieldset><legend>Pockets on a page{size ? ' (detected from your scan)' : ''}</legend><Shapes size={shape} change={setShape} /></fieldset>
         <button class="btn">Create binder</button>
       </form>
+    </Sheet>
+  );
+}
+
+function Resize({ binder, done }: { binder: Binder; done: () => void }) {
+  const [shape, setShape] = useState<Size>({ rows: binder.rows, cols: binder.cols });
+  const same = shape.rows === binder.rows && shape.cols === binder.cols;
+  return (
+    <fieldset class="resize"><legend>Pockets on a page</legend><Shapes size={shape} change={setShape} />
+      {!same && <button class="btn wide" onClick={async () => {
+        const { lost } = resized(binder, shape.rows, shape.cols);
+        if (lost && !(await ask(`${plural(lost, 'card')} will not fit and will be removed.`, 'Change size'))) return;
+        update((s) => { const i = s.binders.findIndex((b) => b.id === binder.id); s.binders[i] = resized(s.binders[i], shape.rows, shape.cols).binder; });
+        done();
+      }}>Change to {shape.cols} × {shape.rows}</button>}
+    </fieldset>
+  );
+}
+
+/** Asked when a scanned page has more pockets than the binder it was headed for. */
+export function WrongSize({ binder, size, close, use, make }: { binder: Binder; size: Size; close: () => void; use: (id: string) => void; make: () => void }) {
+  const fits = state.binders.filter((b) => b.id !== binder.id && b.rows >= size.rows && b.cols >= size.cols);
+  return (
+    <Sheet title={`This page is ${size.cols} × ${size.rows}`} close={close}>
+      <p class="hint">{binder.name} has {binder.cols} × {binder.rows} pages, so some cards would not fit.</p>
+      <div class="choices">
+        <button class="btn" onClick={make}>New {size.cols} × {size.rows} binder</button>
+        {fits.map((b) => <button class="btn quiet" onClick={() => use(b.id)}>Save to {b.name} ({b.cols} × {b.rows})</button>)}
+        <button class="btn quiet" onClick={() => {
+          const rows = Math.max(size.rows, binder.rows), cols = Math.max(size.cols, binder.cols);
+          update((s) => { const i = s.binders.findIndex((b) => b.id === binder.id); s.binders[i] = resized(s.binders[i], rows, cols).binder; });
+          use(binder.id);
+        }}>Change {binder.name} to {Math.max(size.cols, binder.cols)} × {Math.max(size.rows, binder.rows)}</button>
+      </div>
     </Sheet>
   );
 }
@@ -51,7 +98,7 @@ export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => v
         {state.binders.map((b) => { const s = slotsOf(b); return (
           <li><button onClick={() => setOpen({ binder: b.id, page: 0 })}>
             <span class="cover" style={{ gridTemplateColumns: `repeat(${b.cols}, 1fr)` }}>
-              {(b.pages[0] ?? emptyPage(b)).slots.map((x) => { const c = x?.card && byKey.get(x.card); return <i>{c && <CardImage card={c} />}</i>; })}
+              {(b.pages[0] ?? emptyPage(b)).slots.map((x) => { const c = x?.card ? byKey.get(x.card) : undefined; return <i>{x && <CardImage card={c} photo={x.photo} />}</i>; })}
             </span>
             <span class="about"><b>{b.name}</b><small>{plural(b.pages.length, 'page')} · {plural(s.length, 'card')} · {b.cols} × {b.rows}</small></span>
             <span class="price">{s.length ? worth(s).text : ''}</span>
@@ -80,7 +127,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
         from[moving.at] = to[i]; to[i] = held;
       });
       setMoving(null);
-    } else if (slots[i]) setSlotAt(i); else setPicking(i);
+    } else if (slots[i]?.card || slots[i]?.manual) setSlotAt(i); else setPicking(i);
   };
   const open = slotAt === null ? null : slots[slotAt];
   const card = open?.card ? byKey.get(open.card) : undefined;
@@ -99,14 +146,14 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
       <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
         {slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
           <button class={`pocket${moving?.page === page && moving.at === i ? ' held' : ''}`} onClick={() => tap(i)}
-            aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : `Empty pocket ${i + 1}`}>
-            {c ? <CardImage card={c} /> : s?.manual ? <span class="art"><span class="art-name">{s.manual.name}<small>{s.manual.language}</small></span></span> : <span class="art hole">+</span>}
-            {s && <span class="under"><PriceTag slot={s} />{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
+            aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
+            {s ? <CardImage card={c} photo={s.photo} name={s.manual?.name} /> : <span class="art hole">+</span>}
+            {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
           </button>); })}
       </div></div>
       {open && slotAt !== null && (
         <Sheet key={slotAt} title={card?.name ?? open.manual!.name} close={() => setSlotAt(null)}>
-          {card ? <><div class="detail"><CardImage card={card} /><dl>
+          {card ? <><div class="detail"><CardImage card={card} photo={open.photo} /><dl>
               <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.printed && <><dt>Printed</dt><dd>{card.printed}</dd></>}{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
             <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => put(slotAt, { ...open, variant })} />
             <PriceLinks card={card} variant={open.variant ?? ''} /></>
@@ -117,10 +164,12 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
             <button class="btn quiet danger" onClick={() => { put(slotAt, null); setSlotAt(null); }}>Remove</button>
           </div>
         </Sheet>)}
-      {picking !== null && <Picker close={() => setPicking(null)} pick={(s) => { put(picking, s); setPicking(null); }} />}
+      {picking !== null && <Picker close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}
+        remove={slots[picking] && !slots[picking]!.card && !slots[picking]!.manual ? () => { put(picking, null); setPicking(null); } : undefined} />}
       {editing && <Sheet title="Edit binder" close={() => setEditing(false)}>
         <form class="form" onSubmit={(e) => { e.preventDefault(); const n = String(new FormData(e.currentTarget).get('name')).trim(); if (n) edit((b) => { b.name = n; }); setEditing(false); }}>
           <label>Name<input name="name" value={binder.name} required /></label><button class="btn">Save name</button></form>
+        <Resize binder={binder} done={() => setEditing(false)} />
         <div class="row">
           {binder.pages.length > 0 && <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete page ${page + 1} and its cards?`, 'Delete page')) { edit((b) => { b.pages.splice(page, 1); }); go(Math.max(0, page - 1)); setEditing(false); } }}>Delete page {page + 1}</button>}
           <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete ${binder.name} and all its pages?`, 'Delete binder')) { back(); update((s) => { s.binders = s.binders.filter((b) => b.id !== binder.id); if (s.target === binder.id) s.target = null; }); } }}>Delete binder</button>

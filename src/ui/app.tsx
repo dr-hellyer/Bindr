@@ -2,8 +2,9 @@ import { useEffect, useState } from 'preact/hooks';
 import { loadCatalog, pictures } from '../catalog';
 import { onPrices } from '../prices';
 import { scanner } from '../scanner';
+import { dropUnused } from '../photos';
 import { file, PAGE } from '../site';
-import { adopt, isNew, languagesInUse, parseState, useStore } from '../store';
+import { adopt, isNew, languagesInUse, parseState, photosUsed, state, useStore } from '../store';
 import { Binders } from './binders';
 import { Pokedex } from './pokedex';
 import { Scan } from './scan';
@@ -33,6 +34,7 @@ export function App() {
   const [ready, setReady] = useState<true | false | string>(false);
   const [tab, setTab] = useState<Tab>('scan');
   const [open, setOpen] = useState<{ binder: string; page: number } | null>(null);
+  useEffect(() => { if (!isNew) dropUnused(photosUsed(state)); }, []);
   useEffect(() => onPrices(() => bump((n) => n + 1)), []);
   useEffect(() => {
     let off = false;

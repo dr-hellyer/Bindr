@@ -3,7 +3,7 @@ import { cropCard, EYE, iou, orderCorners, squareToQuad, type Quad } from './geo
 import { inferGrid, snapSize } from './grid';
 import { settle } from './match';
 import { DIM, Tracker } from './tracker';
-import { fitPage, samePage, type Binder } from '../store';
+import { fitPage, resized, samePage, type Binder } from '../store';
 import { variantLabel } from '../catalog';
 
 const box = (x: number, y: number, w = 63, h = 88): Quad => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
@@ -40,7 +40,7 @@ describe('geometry', () => {
 });
 
 describe('binder page', () => {
-  for (const [r, c] of [[3, 3], [2, 2], [3, 4], [4, 3], [1, 1]]) it(`finds a ${c} x ${r} page, tilted`, () => {
+  for (const [r, c] of [[3, 3], [2, 2], [3, 4], [4, 3], [5, 5], [5, 4], [1, 1]]) it(`finds a ${c} x ${r} page, tilted`, () => {
     const g = inferGrid(page(r, c).map((p) => tilt(p.q, 0.15)));
     expect([g.rows, g.cols]).toEqual([r, c]);
     expect(g.cells).toEqual(page(r, c).map((p) => p.i));
@@ -49,6 +49,17 @@ describe('binder page', () => {
     const cards = page(3, 3, [1, 4, 7]);
     const g = inferGrid(cards.map((p) => p.q));
     expect(g.cols).toBe(3); expect(g.cells).toEqual(cards.map((p) => p.i));
+  });
+  it('reads a 5 x 5 page photographed at a steep angle, with gaps', () => {
+    const [a, b, c, d, e, f, g, h] = squareToQuad([[430, 260], [1880, 330], [2200, 2780], [60, 2700]]);
+    const see = (q: Quad) => q.map(([x, y]) => { const X = x / 350, Y = y / 480, z = g * X + h * Y + 1; return [(a * X + b * Y + c) / z, (d * X + e * Y + f) / z]; }) as Quad;
+    const cards = page(5, 5, [7, 8, 18]), got = inferGrid(cards.map((p) => see(p.q)));
+    expect([got.rows, got.cols]).toEqual([5, 5]); expect(got.cells).toEqual(cards.map((p) => p.i));
+  });
+  it('resizes a binder without moving cards, and counts what is lost', () => {
+    const b: Binder = { id: 'b', name: 'b', rows: 2, cols: 2, pages: [{ slots: [null, { card: 'x' }, null, { card: 'y' }] }] };
+    const big = resized(b, 3, 3); expect(big.lost).toBe(0); expect(big.binder.pages[0].slots[4]?.card).toBe('y');
+    expect(resized(b, 1, 2).lost).toBe(1);
   });
   it('rounds up to a page that exists', () => expect(snapSize(3, 2)).toEqual({ rows: 3, cols: 3 }));
   it('fits a scan into the binder and knows a rescan', () => {

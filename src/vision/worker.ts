@@ -4,7 +4,7 @@ import * as ort from 'onnxruntime-web/webgpu';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import glueUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 import { decode, dropCutOff } from './detect';
-import { cropCard, EYE, heightOf, roll, widthOf, type Quad } from './geometry';
+import { cropCard, cutCard, EYE, heightOf, roll, widthOf, type Quad } from './geometry';
 import { Index, settle } from './match';
 import { DIM, Tracker, type Match } from './tracker';
 
@@ -12,11 +12,13 @@ export interface Seen { id: number; quad: Quad; looks: number; matches: Match[] 
 export type ToWorker =
   | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean }
   | { type: 'frame'; bitmap: ImageBitmap; still: boolean }
+  | { type: 'cut' }
   | { type: 'reset' };
 export type FromWorker =
   | { type: 'loading'; done: number; total: number }
   | { type: 'ready'; device: 'webgpu' | 'wasm' }
   | { type: 'failed'; message: string }
+  | { type: 'cuts'; pictures: [id: number, picture: Blob][] }
   | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number };
 
 const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
@@ -155,6 +157,22 @@ function upright(v: Float32Array): number {
   return e[0] / (e[0] + e[1] + e[2] + e[3]);
 }
 
+let last: Tracker | undefined;
+/** Pictures of the cards in the last frame, to keep with a saved page. */
+async function cut() {
+  const g = canvas?.getContext('2d', { willReadFrequently: true }), pictures: [number, Blob][] = [];
+  if (g && last) {
+    const { width: w, height: h } = canvas!, rgba = g.getImageData(0, 0, w, h).data;
+    const cards = last.tracks.filter((t) => t.missed <= 1).map((t) => [t.id, roll(t.quad, t.turn)] as const);
+    const c = new OffscreenCanvas(270, 377), to = c.getContext('2d')!;
+    for (const [id, quad] of cards) {
+      to.putImageData(new ImageData(cutCard(rgba, w, h, quad, 270, 377), 270, 377), 0, 0);
+      pictures.push([id, await c.convertToBlob({ type: 'image/jpeg', quality: 0.82 })]);
+    }
+  }
+  post({ type: 'cuts', pictures });
+}
+
 async function frame(bitmap: ImageBitmap, still: boolean) {
   const t0 = performance.now();
   const { width: w, height: h } = bitmap;
@@ -165,6 +183,7 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(bitmap, 0, 0);
   bitmap.close();
+  last = tracker;
   const rgba = g.getImageData(0, 0, w, h).data;
 
   const t1 = performance.now();
@@ -214,6 +233,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   try {
     if (data.type === 'init') await init(data);
     else if (data.type === 'reset') live = new Tracker();
+    else if (data.type === 'cut') await cut();
     else await frame(data.bitmap, data.still);
   } catch (e) {
     post({ type: 'failed', message: e instanceof Error ? e.message : String(e) });

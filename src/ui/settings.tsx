@@ -1,24 +1,28 @@
 import { useState } from 'preact/hooks';
 import { LANGUAGES } from '../catalog';
 import { scanner } from '../scanner';
+import { fromText, keepPhotos, readPhoto, toText } from '../photos';
 import { PAGE, PAGE_LANGUAGES } from '../site';
 import { ask } from './ask';
-import { parseState, state, update, type Source } from '../store';
+import { parseState, photosUsed, state, update, type Source } from '../store';
 
 export function Settings() {
   const [note, setNote] = useState('');
   const save = async () => {
     const filename = `bindr-${new Date().toLocaleDateString('en-CA')}.json`;
+    const photos: Record<string, string> = {};
+    for (const id of photosUsed(state)) { const b = await readPhoto(id); if (b) photos[id] = await toText(b); }
+    const data = JSON.stringify({ ...state, photos });
     if (PAGE) {
       try {
         const downloads = await (window as any).claude?.use('downloads');
         if (!downloads) throw new Error();
-        await downloads.save({ filename, data: JSON.stringify(state) });
+        await downloads.save({ filename, data });
       } catch { setNote('The backup was not saved.'); }
       return;
     }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
+    a.href = URL.createObjectURL(new Blob([data], { type: 'application/json' }));
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -26,8 +30,10 @@ export function Settings() {
   const load = async (file?: File) => {
     if (!file) return;
     try {
-      const s = parseState(await file.text());
+      const text = await file.text(), s = parseState(text);
+      const photos = new Map(Object.entries((JSON.parse(text).photos ?? {}) as Record<string, string>).map(([id, t]) => [id, fromText(t)]));
       if (state.binders.length && !(await ask(`Replace your ${state.binders.length} binders with the ${s.binders.length} in this file?`, 'Replace'))) return;
+      await keepPhotos(photos);
       update((d) => Object.assign(d, s));
       setNote(`Restored ${s.binders.length} binders.`);
     } catch (e) { setNote(e instanceof SyntaxError ? 'That file is not a Bindr backup.' : (e as Error).message); }

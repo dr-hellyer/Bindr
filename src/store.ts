@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 
 export interface Manual { name: string; language: string; set: string; number: string; price: number | null; currency: string }
-export interface Slot { card?: string; variant?: string; manual?: Manual }
+/** With only a photo: a card that was seen but not recognised. */
+export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string }
 export interface Page { slots: (Slot | null)[] }
 export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[] }
 export type Source = 'tcgplayer' | 'cardmarket';
@@ -16,6 +17,7 @@ export function parseState(text: string): State {
   for (const b of s.binders)
     if (typeof b.name !== 'string' || !(b.rows > 0) || !(b.cols > 0) || !Array.isArray(b.pages))
       throw new Error('That backup is damaged.');
+  delete s.photos; // a backup's pictures are read separately
   return { ...blank, ...s };
 }
 
@@ -70,6 +72,16 @@ export function fitPage(b: Binder, rows: number, cols: number, cells: (Slot | nu
   });
   return { page, dropped };
 }
+
+/** Changes how many pockets a binder's pages have. Says how many cards would be lost. */
+export function resized(b: Binder, rows: number, cols: number): { binder: Binder; lost: number } {
+  let lost = 0;
+  const next = { ...b, rows, cols };
+  const pages = b.pages.map((p) => { const f = fitPage(next, b.rows, b.cols, p.slots); lost += f.dropped; return f.page; });
+  return { binder: { ...next, pages }, lost };
+}
+
+export const photosUsed = (s: State) => new Set(s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots.flatMap((x) => (x?.photo ? [x.photo] : [])))));
 
 /** The same page scanned twice in a row (or a rescan after a fix). */
 export function samePage(a: Page | undefined, b: Page): boolean {

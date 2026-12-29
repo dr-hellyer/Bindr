@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { byKey, languageName, languageTag, picture, pictures, sets, type Card } from '../catalog';
 import { money, slotPrice } from '../prices';
+import { usePhoto } from '../photos';
 import type { Slot } from '../store';
 
 export function Sheet({ title, close, children }: { title: string; close: () => void; children: ComponentChildren }) {
@@ -18,12 +19,15 @@ export function Sheet({ title, close, children }: { title: string; close: () => 
   );
 }
 
-export function CardImage({ card, dim }: { card: Card; dim?: boolean }) {
+/** The card's own picture, else the one cut from the person's scan. */
+export function CardImage({ card, dim, photo, name }: { card?: Card; dim?: boolean; photo?: string; name?: string }) {
+  const id = card?.picture ?? '', known = pictures.has(id) || !!(id && picture(id));
+  const mine = usePhoto(known ? undefined : photo);
   return (
     <span class={`art${dim ? ' dim' : ''}`}>
-      <span class="art-name">{card.name}<small>{card.number}</small></span>
-      {pictures.has(card.picture) && <i style={pictures.get(card.picture)} />}
-      {card.picture && picture(card.picture) && <img src={picture(card.picture)} alt="" crossOrigin="anonymous" loading="lazy" decoding="async"
+      {!mine && <span class="art-name">{card?.name ?? name}<small>{card?.number}</small></span>}
+      {pictures.has(id) && <i style={pictures.get(id)} />}
+      {mine ? <img src={mine} alt="" /> : id && picture(id) && <img src={picture(id)} alt="" crossOrigin="anonymous" loading="lazy" decoding="async"
         onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
     </span>
   );

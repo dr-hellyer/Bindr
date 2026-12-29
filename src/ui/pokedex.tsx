@@ -9,6 +9,8 @@ export function ownedCards(): Map<string, number> {
   return n;
 }
 
+const photosOf = () => new Map(state.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((s) => (s?.card && s.photo ? [[s.card, s.photo] as const] : [])));
+
 export function Pokedex() {
   const owned = useMemo(ownedCards, [state]);
   const [language, setLanguage] = useState('');
@@ -51,11 +53,12 @@ export function Pokedex() {
 }
 
 function EveryCard({ cards, owned }: { cards: Card[]; owned: Map<string, number> }) {
+  const photos = useMemo(photosOf, [state]);
   if (!cards.length) return <p class="count">No card shows this Pokémon.</p>;
   return (
     <div class="pick-grid tight">
       {cards.map((c) => { const n = owned.get(c.key) ?? 0; return (
-        <span key={c.key}><CardImage card={c} dim={!n} />{n > 1 && <em class="times">×{n}</em>}<small>{setName(c)} · {c.number}</small></span>); })}
+        <span key={c.key}><CardImage card={c} dim={!n} photo={photos.get(c.key)} />{n > 1 && <em class="times">×{n}</em>}<small>{setName(c)} · {c.number}</small></span>); })}
     </div>
   );
 }

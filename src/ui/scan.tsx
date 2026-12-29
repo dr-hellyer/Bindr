@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { byKey, cards, LANGUAGES, languageTag, sets, type Card } from '../catalog';
 import { money, priceOf, slotPrice, total } from '../prices';
+import { keepPhotos } from '../photos';
 import { file, PAGE } from '../site';
 import { scanner } from '../scanner';
-import { fitPage, samePage, state, update, type Slot } from '../store';
+import { fitPage, samePage, state, update, type Binder, type Slot } from '../store';
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
 import { inferGrid, snapSize } from '../vision/grid';
 import type { Seen } from '../vision/worker';
-import { NewBinder } from './binders';
+import { NewBinder, WrongSize } from './binders';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { Picker } from './picker';
 
@@ -32,6 +33,8 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   const [fixes, setFixes] = useState<Map<number, Fix>>(new Map());
   const [open, setOpen] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
+  const [wrong, setWrong] = useState<Binder | null>(null);
+  const saving = useRef(false);
   const [making, setMaking] = useState(false);
   const [toast, setToast] = useState<{ text: string; go?: () => void } | null>(null);
   const [torch, setTorch] = useState<boolean | null>(null);
@@ -179,33 +182,52 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     }
   };
 
-  const savePage = (binderId: string) => {
-    const b = state.binders.find((x) => x.id === binderId)!;
-    // an open spread shows two pages at once
-    const spread = grid.cols >= 6 && grid.cols % 2 === 0 && grid.cols / 2 === b.cols;
-    const sides = spread ? [0, 1] : [0], cols = spread ? grid.cols / 2 : grid.cols;
-    let dropped = 0, at = 0; const said: string[] = [];
-    update((s) => {
-      const draft = s.binders.find((x) => x.id === binderId)!;
-      for (const side of sides) {
-        const cells: (Slot | null)[] = Array(grid.rows * cols).fill(null);
-        items.forEach(({ slot }, i) => {
-          const r = Math.floor(grid.cells[i] / grid.cols), c = (grid.cells[i] % grid.cols) - side * cols;
-          if (c >= 0 && c < cols) cells[r * cols + c] = slot;
-        });
-        const fitted = fitPage(b, grid.rows, cols, cells);
-        dropped += fitted.dropped;
-        const again = draft.pages.findLastIndex((p) => samePage(p, fitted.page));
-        const blank = draft.pages.findIndex((p) => p.slots.every((x) => !x));
-        at = again >= 0 ? again : blank >= 0 ? blank : draft.pages.length;
-        draft.pages[at] = fitted.page;
-        said.push(`page ${at + 1}${again >= 0 ? ' again' : ''}`);
-      }
-      s.target = binderId;
-    });
-    navigator.vibrate?.(30);
-    const lost = dropped ? ` ${dropped} did not fit a ${b.cols} × ${b.rows} page.` : '';
-    setToast({ text: `Saved ${said.join(' and ')} of ${b.name}.${lost}`, go: () => openPage(binderId, at) });
+  const size = snapSize(grid.rows, grid.cols >= 6 ? Math.ceil(grid.cols / 2) : grid.cols);
+  /** Saves, unless the page has more pockets than the binder: then asks. */
+  const trySave = (b: Binder) => {
+    const spread = grid.cols === b.cols * 2;
+    if (grid.rows > b.rows || (grid.cols > b.cols && !spread)) setWrong(b); else savePage(b.id);
+  };
+  const savePage = async (binderId: string) => {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      const seen = items, shape = grid; // the live view moves on while pictures are cut
+      const cuts = sample ? new Map<number, Blob>() : await scanner.cut();
+      const photos = new Map<string, Blob>();
+      const slots = seen.map(({ c, slot }): Slot | null => {
+        const cut = cuts.get(c.id);
+        if (!cut || !c.looks) return slot;
+        const photo = crypto.randomUUID();
+        photos.set(photo, cut);
+        return { ...slot, photo };
+      });
+      await keepPhotos(photos);
+      const b = state.binders.find((x) => x.id === binderId)!;
+      // an open spread shows two pages at once
+      const spread = shape.cols === b.cols * 2;
+      const sides = spread ? [0, 1] : [0], cols = spread ? b.cols : shape.cols;
+      let at = 0; const said: string[] = [];
+      update((s) => {
+        const draft = s.binders.find((x) => x.id === binderId)!;
+        for (const side of sides) {
+          const cells: (Slot | null)[] = Array(shape.rows * cols).fill(null);
+          slots.forEach((slot, i) => {
+            const r = Math.floor(shape.cells[i] / shape.cols), c = (shape.cells[i] % shape.cols) - side * cols;
+            if (c >= 0 && c < cols) cells[r * cols + c] = slot;
+          });
+          const { page } = fitPage(b, shape.rows, cols, cells);
+          const again = draft.pages.findLastIndex((p) => samePage(p, page));
+          const blank = draft.pages.findIndex((p) => p.slots.every((x) => !x));
+          at = again >= 0 ? again : blank >= 0 ? blank : draft.pages.length;
+          draft.pages[at] = page;
+          said.push(`page ${at + 1}${again >= 0 ? ' again' : ''}`);
+        }
+        s.target = binderId;
+      });
+      navigator.vibrate?.(30);
+      setToast({ text: `Saved ${said.join(' and ')} of ${b.name}.`, go: () => openPage(binderId, at) });
+    } finally { saving.current = false; }
   };
 
   const start = (m: 'live') => { setSample(null); setCamError(''); setView(NOTHING); scanner.start(); setMode(m); };
@@ -255,7 +277,6 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   );
 
   const openItem = items.find((i) => i.c.id === open), pickItem = items.find((i) => i.c.id === picking);
-  const size = snapSize(grid.rows, grid.cols >= 6 ? grid.cols / 2 : grid.cols);
   return (
     <main class="scan">
       {mode === 'live' ? <video ref={video} playsInline muted /> : <canvas ref={still} class="still" />}
@@ -280,11 +301,12 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
             {state.binders.map((b) => <option value={b.id}>{b.name}</option>)}
             <option value="new">New binder…</option>
           </select>
-          <button class="btn" disabled={!known.length} onClick={() => (target ? savePage(target.id) : setMaking(true))}>Save page</button>
+          <button class="btn" disabled={!known.length} onClick={() => (target ? trySave(target) : setMaking(true))}>Save page</button>
           {mode === 'photo' && !sample && <PhotoButton text="Next photo" />}
         </div>
       </div>
-      {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); if (known.length) savePage(id); }} />}
+      {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
+      {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if (known.length && b) trySave(b); }} />}
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? 'Not recognised'} close={() => setOpen(null)}>
         {openItem.card && <>
           <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>

@@ -4,8 +4,8 @@ import { state, type Slot } from '../store';
 import { CardImage, setName, Sheet } from './bits';
 
 /** Choose any card, or type one in by hand. */
-export function Picker({ close, pick, suggestions = [], start = '' }: {
-  close: () => void; pick: (slot: Slot) => void; suggestions?: Card[]; start?: string;
+export function Picker({ close, pick, suggestions = [], start = '', remove }: {
+  close: () => void; pick: (slot: Slot) => void; suggestions?: Card[]; start?: string; remove?: () => void;
 }) {
   const [text, setText] = useState(start);
   const [set, setSet] = useState<number | null>(null);
@@ -36,6 +36,7 @@ export function Picker({ close, pick, suggestions = [], start = '' }: {
           <option value="">Every language</option>{loaded.map((l) => <option value={l.language}>{languageName(l.language)}</option>)}</select>}
       </div>
       <button class="text-btn" onClick={() => setByHand(true)}>Not listed? Type it in</button>
+      {remove && <button class="text-btn danger" onClick={remove}>Empty this pocket</button>}
       <p class="count">{idle ? (list.length ? 'Closest matches' : `Search ${cards.length.toLocaleString()} cards`)
         : found.length ? `${found.length.toLocaleString()} cards` : 'No card matches. Try fewer words, or clear a filter.'}</p>
       <div class="pick-grid">

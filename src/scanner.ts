@@ -28,6 +28,7 @@ class Scanner {
         if (data.done >= data.total) this.watch();
       } else if (data.type === 'ready') { clearTimeout(this.watchdog); this.set({ state: 'ready', device: data.device }); }
       else if (data.type === 'seen') { this.pace = data.ms; this.waiting.shift()?.done(data); }
+      else if (data.type === 'cuts') { this.cutting?.(new Map(data.pictures)); this.cutting = undefined; }
       else this.fail(data.message);
     };
     this.worker.onerror = (e) => this.fail(e.message || 'The scanner stopped.');
@@ -53,6 +54,13 @@ class Scanner {
       this.waiting.push({ done, fail });
       this.worker!.postMessage({ type: 'frame', bitmap, still } satisfies ToWorker, [bitmap]);
     });
+  }
+
+  private cutting?: (m: Map<number, Blob>) => void;
+  /** Pictures of the cards last seen, by their id. Never holds up a save for long. */
+  cut(): Promise<Map<number, Blob>> {
+    if (!this.worker) return Promise.resolve(new Map());
+    return new Promise((done) => { this.cutting = done; setTimeout(() => done(new Map()), 5000); this.send({ type: 'cut' }); });
   }
 
   private fail(message: string) {
