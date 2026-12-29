@@ -4,7 +4,7 @@ import { find, follow, read, setGoal, type Item } from '../goal';
 import { slotPrice, total } from '../prices';
 import { state, update } from '../store';
 import { NewBinder } from './binders';
-import { CardImage, PriceLinks, PriceTag, Sheet } from './bits';
+import { CardImage, FindCard, PriceLinks, PriceTag, Sheet } from './bits';
 
 /** Every card held, as "key" and "key finish", and a scan's picture of it. */
 function holdings() {
@@ -88,6 +88,8 @@ export function SetView({ id, back, openPage }: { id: string; back: () => void; 
   const cost = total(absent.map((i) => slotPrice({ card: i.card!.key, variant: i.variant ?? i.card!.variants[0].id }, (k) => byKey.get(k))));
   const shown = tiles.filter(([, t]) => only === 'all' || (only === 'have' ? t.have > 0 : t.have < t.all));
   const binder = state.binders.find((b) => b.goal?.set === id);
+  /** the first finish of the open card that is still to find */
+  const lacks = card && absent.find((i) => i.card === card), need = lacks ? lacks.variant ?? card.variants[0].id : null;
   return (
     <main class="screen">
       <header class="top"><button class="back" onClick={back} aria-label="All sets">‹</button><h1>{set.name}</h1><span class="tally"><b>{have}</b> of {items.length}</span></header>
@@ -111,6 +113,7 @@ export function SetView({ id, back, openPage }: { id: string; back: () => void; 
         <ul class="copies">{card.variants.map((v) => { const mine = own.has(`${card.key} ${v.id}`); return (
           <li class={mine ? 'mine' : ''}><span>{v.label}{mine && <small>You have it</small>}</span><PriceTag slot={{ card: card.key, variant: v.id }} /></li>); })}</ul>
         <PriceLinks card={card} variant={card.variants[0].id} />
+        {need && <FindCard card={card} variant={need} />}
       </Sheet>}
       {making && <NewBinder name={set.name} note={`Adds a grey placeholder for each of the ${items.length} ${each === 'card' ? 'cards' : 'copies in the master set'}. Cards in your other binders stay where they are.`}
         close={() => setMaking(false)} done={(b) => {

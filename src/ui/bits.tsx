@@ -1,8 +1,9 @@
 import type { ComponentChildren } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
-import { byKey, languageName, languageTag, picture, pictures, sets, species, type Card } from '../catalog';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { byKey, languageTag, picture, pictures, sets, species, type Card } from '../catalog';
 import { money, slotPrice } from '../prices';
 import { usePhoto } from '../photos';
+import { shops, shopsFor, sold, type Shop } from '../shops';
 import { file } from '../site';
 import type { Slot } from '../store';
 
@@ -69,12 +70,25 @@ export function Finishes({ card, value, change }: { card: Card; value: string; c
 
 /** Places whose prices can't be read by an app without a paid key: open them instead. */
 export function PriceLinks({ card, variant }: { card: Card; variant: string }) {
-  const v = card.variants.find((x) => x.id === variant)?.label ?? '';
-  const q = encodeURIComponent(`${card.name} ${card.number} ${sets[card.set].name}${card.language === 'english' ? '' : ` ${languageName(card.language).replace(/ \(.*/, '')}`}${v === 'Normal' || v === 'Holo' ? '' : ` ${v}`}`);
   return (
     <div class="links">
-      <a target="_blank" rel="noreferrer" href={`https://www.ebay.com/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1`}>eBay sold</a>
-      <a target="_blank" rel="noreferrer" href={`https://www.pricecharting.com/search-products?type=prices&q=${q}`}>PriceCharting</a>
+      {sold(card, variant).map((x) => <a target="_blank" rel="noreferrer" href={x.url}>{x.name}</a>)}
     </div>
+  );
+}
+
+/** Where to buy a card still to find. */
+export function FindCard({ card, variant }: { card: Card; variant: string }) {
+  const [list, setList] = useState<Shop[]>(() => shops(card, variant));
+  useEffect(() => {
+    let off = false;
+    setList(shops(card, variant));
+    shopsFor(card, variant).then((l) => { if (!off) setList(l); });
+    return () => { off = true; };
+  }, [card, variant]);
+  const finish = card.variants.length > 1 ? card.variants.find((v) => v.id === variant)?.label : undefined;
+  return (
+    <div class="find"><p><b>Find this card</b>{finish && <small> {finish}</small>}</p>
+      <div>{list.map((x) => <a class="btn quiet" target="_blank" rel="noreferrer" href={x.url}>{x.name}</a>)}</div></div>
   );
 }

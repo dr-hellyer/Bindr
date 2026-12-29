@@ -53,6 +53,7 @@ git clone https://github.com/cardcorpus/pokemon-card-scanner
 hf download cardcorpus/pokemon-card-scanner --local-dir weights
 pip install torch torchvision timm==1.0.30 safetensors onnx onnx_ir onnxruntime numpy
 node scripts/build-catalog.mjs pokemon-card-dataset/v1
+node scripts/build-shops.mjs pokemon-card-dataset/v1
 python scripts/build-models.py weights pokemon-card-scanner
 ```
 

@@ -6,7 +6,7 @@ import { addBinder, emptyPage, plan, resized, state, update, type Binder, type S
 import { SIZES } from '../vision/grid';
 import { GoalBox } from './goal';
 import { Swipe } from './swipe';
-import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { CardImage, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { keepPhotos } from '../photos';
 import { ask } from './ask';
 import { Picker } from './picker';
@@ -260,6 +260,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
             <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => put(slotAt, { ...open, variant })} />
             <PriceLinks card={card} variant={open.variant ?? ''} /></>
             : open.manual && <dl class="solo"><dt>Language</dt><dd>{open.manual!.language}</dd><dt>Set</dt><dd>{open.manual!.set || 'Not given'}</dd><dt>Number</dt><dd>{open.manual!.number || 'Not given'}</dd><dt>Price</dt><dd><PriceTag slot={open} /></dd></dl>}
+          {open.missing && card && <FindCard card={card} variant={open.variant ?? card.variants[0].id} />}
           {open.want && <button class="btn wide gap" onClick={() => { put(slotAt, { card: open.want, variant: open.variant ?? card?.variants[0].id }); setSlotAt(null); }}>I have it now</button>}
           <div class="row">
             <button class="btn quiet" onClick={() => { setPicking(slotAt); setSlotAt(null); }}>Change card</button>

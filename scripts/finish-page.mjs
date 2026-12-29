@@ -6,6 +6,7 @@ for (const f of readdirSync(`${out}/models`)) {
   if (language && !keep.includes(language)) rmSync(`${out}/models/${f}`);
 }
 for (const f of readdirSync(`${out}/data`)) if (![...keep, 'species'].includes(f.slice(0, -5))) rmSync(`${out}/data/${f}`);
+rmSync(`${out}/shops`, { recursive: true, force: true });
 for (const f of ['sw.js', 'manifest.webmanifest', 'icon.svg']) rmSync(`${out}/${f}`, { force: true });
 cpSync('page-data', out, { recursive: true });
 cpSync('LICENSES', `${out}/licenses`, { recursive: true });
