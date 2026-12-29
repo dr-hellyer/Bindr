@@ -9,6 +9,7 @@ import { Binders } from './binders';
 import { Pokedex } from './pokedex';
 import { Scan } from './scan';
 import { Settings } from './settings';
+import { Tour, toured } from './tour';
 
 type Tab = 'scan' | 'binders' | 'pokedex' | 'settings';
 const TABS: [Tab, string, string][] = [
@@ -33,6 +34,7 @@ export function App() {
   const [, bump] = useState(0);
   const [ready, setReady] = useState<true | false | string>(false);
   const [tab, setTab] = useState<Tab>('scan');
+  const [tour, setTour] = useState(() => !toured());
   const [open, setOpen] = useState<{ binder: string; page: number } | null>(null);
   useEffect(() => { if (!isNew) dropUnused(photosUsed(state)); }, []);
   useEffect(() => onPrices(() => bump((n) => n + 1)), []);
@@ -52,7 +54,8 @@ export function App() {
       {tab === 'scan' && <Scan openPage={(binder, page) => { setOpen({ binder, page }); setTab('binders'); }} />}
       {tab === 'binders' && <Binders open={open} setOpen={setOpen} />}
       {tab === 'pokedex' && <Pokedex />}
-      {tab === 'settings' && <Settings />}
+      {tab === 'settings' && <Settings showTour={() => setTour(true)} />}
+      {tour && <Tour close={() => setTour(false)} />}
       <nav class="tabs">
         {TABS.map(([id, label, d]) => (
           <button key={id} class={tab === id ? 'on' : ''} aria-current={tab === id ? 'page' : undefined}

@@ -7,7 +7,7 @@ import { ask } from './ask';
 import { DexImage } from './bits';
 import { parseState, photosUsed, state, update, type Source } from '../store';
 
-export function Settings() {
+export function Settings({ showTour }: { showTour: () => void }) {
   const [note, setNote] = useState('');
   const save = async () => {
     const filename = `bindr-${new Date().toLocaleDateString('en-CA')}.json`;
@@ -65,6 +65,8 @@ export function Settings() {
         <div class="row"><button class="btn" onClick={save}>Save backup</button>
           <label class="btn quiet file">Restore backup<input type="file" accept="application/json,.json" onChange={(e) => { load(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
         {note && <p role="status">{note}</p>}
+        <h2>Help</h2>
+        <button class="btn quiet" onClick={showTour}>Show tutorial</button>
         <h2>About</h2>
         {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace > 0 && `, ${Math.round(scanner.pace)} ms a frame`}.</p>}
         <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Pokémon sprites, artwork and types from <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokéAPI</a>; the images belong to The Pokémon Company. {PAGE && 'Sample binder photos by CardCorpus, CC BY 4.0. '}Scanning happens on your phone; photos are never uploaded. Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
