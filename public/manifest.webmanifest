@@ -1,1 +1,1 @@
-{ "name": "Bindr", "short_name": "Bindr", "start_url": "./", "display": "standalone", "background_color": "#14171c", "theme_color": "#14171c", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+{ "name": "Bindr", "short_name": "Bindr", "start_url": "./", "display": "standalone", "background_color": "#ffffff", "theme_color": "#d8232f", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

@@ -441,7 +441,7 @@ function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Ca
   g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
   g.lineJoin = 'round'; const has = slot && !slot.missing;
   g.lineWidth = has ? 2.5 : 1.5;
-  g.strokeStyle = hunted ? '#7fe0d0' : has ? '#ffd23f' : 'rgba(255,255,255,.65)';
+  g.strokeStyle = hunted ? '#8be8d4' : has ? '#ffcb1f' : 'rgba(255,255,255,.65)';
   g.setLineDash(has ? [] : [6, 5]); g.stroke(); g.setLineDash([]);
   if (bare) return; // one card: the panel below says it all
   g.save(); g.translate(cx, cy); g.rotate(Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]));
@@ -454,32 +454,32 @@ function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Ca
   if (slot.missing) {
     // a quiet strip: the page is about the cards that are there
     const bh = 24 * s;
-    g.fillStyle = 'rgba(16,18,23,.8)'; g.fillRect(-w / 2 + 1, h / 2 - bh, w - 2, bh - 1);
-    g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'left'; g.fillStyle = '#b9c1ce';
+    g.fillStyle = 'rgba(15,28,69,.8)'; g.fillRect(-w / 2 + 1, h / 2 - bh, w - 2, bh - 1);
+    g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'left'; g.fillStyle = '#c3d0f5';
     g.fillText(clip(g, need ? `Need ${need}` : 'To find', room), -w / 2 + pad, h / 2 - 7.5 * s);
     g.restore(); return;
   }
   if (hunted) {
     g.font = `600 ${12.5 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'left';
     const tw = g.measureText('Wanted').width + 10 * s;
-    g.fillStyle = '#7fe0d0'; g.fillRect(-w / 2 + 1, -h / 2 + 1, tw, 18 * s);
-    g.fillStyle = '#14171c'; g.fillText('Wanted', -w / 2 + 1 + 5 * s, -h / 2 + 14 * s);
+    g.fillStyle = '#8be8d4'; g.fillRect(-w / 2 + 1, -h / 2 + 1, tw, 18 * s);
+    g.fillStyle = '#14234f'; g.fillText('Wanted', -w / 2 + 1 + 5 * s, -h / 2 + 14 * s);
   }
   const variant = card?.variants.find((v) => v.id === slot.variant)?.label ?? slot.manual?.language ?? '';
   const p = card ? priceOf(card, slot.variant!) : slotPrice(slot, () => undefined);
   const bh = 51 * s, top = h / 2 - bh;
-  g.fillStyle = 'rgba(16,18,23,.86)'; g.fillRect(-w / 2 + 1, top, w - 2, bh - 1);
+  g.fillStyle = 'rgba(15,28,69,.86)'; g.fillRect(-w / 2 + 1, top, w - 2, bh - 1);
   g.textAlign = 'left';
   g.fillStyle = '#fff'; g.font = `600 ${14 * s}px "Barlow Condensed", sans-serif`;
   g.fillText(clip(g, card?.name ?? slot.manual!.name, room), -w / 2 + pad, top + 14.5 * s);
-  g.fillStyle = '#b9c1ce'; g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`;
+  g.fillStyle = '#c3d0f5'; g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`;
   g.fillText(clip(g, card ? card.language === 'english' ? `${card.number} ${setName(card)}` : `${languageTag(card.language)} ${card.number} ${sets[card.set].name}` : slot.manual!.number, room), -w / 2 + pad, top + 27.5 * s);
-  g.fillStyle = p ? '#ffd23f' : '#b9c1ce'; g.font = `600 ${16 * s}px "Barlow Condensed", sans-serif`;
+  g.fillStyle = p ? '#ffcb1f' : '#c3d0f5'; g.font = `600 ${16 * s}px "Barlow Condensed", sans-serif`;
   const price = p ? money(p) : p === undefined ? '…' : 'No price';
   g.fillText(price, -w / 2 + pad, top + 44 * s);
   const used = g.measureText(price).width + 6 * s;
   if (variant && variant !== 'Normal') {
-    g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`; g.fillStyle = '#7fe0d0'; g.textAlign = 'right';
+    g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`; g.fillStyle = '#8be8d4'; g.textAlign = 'right';
     g.fillText(clip(g, variant, room - used), w / 2 - pad, top + 44 * s);
   }
   g.restore();
