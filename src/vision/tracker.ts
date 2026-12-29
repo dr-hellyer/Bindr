@@ -40,7 +40,10 @@ export class Tracker {
     // a lost card with another now lying over its place is gone, not hidden
     this.tracks = this.tracks.filter((t) => t.missed <= FORGET
       && !(t.missed && boxes.some((b) => intersection(t.quad, b.quad) > 0.3 * area(t.quad))));
-    for (const b of boxes) if (!used.has(b)) this.tracks.push(this.fresh(b.quad));
+    const added = boxes.filter((b) => !used.has(b));
+    // several cards at once out of nowhere: a page with another layout was turned to
+    if (added.length >= 3) for (const t of this.tracks) if (t.looks) t.doubt = true;
+    for (const b of added) this.tracks.push(this.fresh(b.quad));
   }
 
   private fresh(quad: Quad): Track {

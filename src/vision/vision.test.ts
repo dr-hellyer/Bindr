@@ -79,6 +79,11 @@ describe('tracking', () => {
     expect(t.tracks.map((c) => c.doubt)).toEqual([false, true, true]);
     expect(t.due(2).map((c) => c.doubt)).toEqual([true, true]);
   });
+  it('doubts the old cards when a page with another layout appears', () => {
+    const t = new Tracker(); t.update([{ score: 1, quad: box(0, 0) }]); t.look(t.tracks[0], unit(0));
+    t.update([0, 1, 2, 3].map((i) => ({ score: 1, quad: box(i * 100, 0) })));
+    expect(t.tracks[0].doubt).toBe(true);
+  });
   it('drops a lost card once another lies over its place', () => {
     const t = new Tracker(); t.update([{ score: 1, quad: box(0, 0) }]);
     t.update([{ score: 1, quad: box(35, 0) }]); expect(t.tracks).toHaveLength(1);
