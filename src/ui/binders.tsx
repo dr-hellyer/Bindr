@@ -3,6 +3,7 @@ import { byKey } from '../catalog';
 import { slotPrice, total } from '../prices';
 import { addBinder, emptyPage, resized, state, update, type Binder, type Slot } from '../store';
 import { SIZES } from '../vision/grid';
+import { Swipe } from './swipe';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { ask } from './ask';
 import { Picker } from './picker';
@@ -85,7 +86,7 @@ export function WrongSize({ binder, size, close, use, make }: { binder: Binder; 
 export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => void }) {
   const [adding, setAdding] = useState(false);
   const binder = open && state.binders.find((b) => b.id === open.binder);
-  if (binder) return <BinderView key={binder.id} binder={binder} page={Math.min(open!.page, Math.max(0, binder.pages.length - 1))}
+  if (binder) return <BinderView key={binder.id} binder={binder} page={Math.min(open!.page, binder.pages.length)}
     go={(page) => setOpen({ binder: binder.id, page })} back={() => setOpen(null)} />;
   const all = state.binders.flatMap(slotsOf), sum = worth(all);
   return (
@@ -117,6 +118,8 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
   const [picking, setPicking] = useState<number | null>(null);
   const [moving, setMoving] = useState<{ page: number; at: number } | null>(null);
   const [editing, setEditing] = useState(false);
+  // one past the last page is the place to add another
+  const count = binder.pages.length, onPage = page < count;
   const slots = binder.pages[page]?.slots ?? [];
   const edit = (f: (b: Binder) => void) => update((s) => f(s.binders.find((b) => b.id === binder.id)!));
   const put = (at: number, slot: Slot | null) => edit((b) => { b.pages[page].slots[at] = slot; });
@@ -136,21 +139,23 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
       <header class="top"><button class="back" onClick={back} aria-label="All binders">‹</button><h1>{binder.name}</h1>
         <button class="btn quiet small" onClick={() => setEditing(true)}>Edit</button></header>
       <div class="pager">
-        <button aria-label="Previous page" disabled={page === 0} onClick={() => go(page - 1)}>‹</button>
-        <span><b>Page {binder.pages.length ? page + 1 : 0}</b> of {binder.pages.length}<em>{worth(slots).text}</em></span>
-        {page < binder.pages.length - 1
-          ? <button aria-label="Next page" onClick={() => go(page + 1)}>›</button>
-          : <button aria-label="Add a page" onClick={() => { edit((b) => { b.pages.push(emptyPage(b)); }); go(binder.pages.length); }}>+</button>}
+        {onPage ? <label class="jump"><b>Page {page + 1}</b> of {count}
+          <select aria-label="Go to page" value={page} onChange={(e) => go(+e.currentTarget.value)}>
+            {binder.pages.map((_, n) => <option value={n}>Page {n + 1}</option>)}</select></label> : <b>New page</b>}
+        {onPage && <em>{worth(slots).text}</em>}
       </div>
-      {moving && <p class="moving">Tap the pocket to move it to. <button class="text-btn" onClick={() => setMoving(null)}>Cancel</button></p>}
-      <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
-        {slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
-          <button class={`pocket${moving?.page === page && moving.at === i ? ' held' : ''}`} onClick={() => tap(i)}
-            aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
-            {s ? <CardImage card={c} photo={s.photo} name={s.manual?.name} /> : <span class="art hole">+</span>}
-            {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
-          </button>); })}
-      </div></div>
+      {count > 0 && count <= 15 && <div class="dots" aria-hidden="true">{binder.pages.map((_, n) => <i class={n === page ? 'on' : ''} />)}<i class={`plus${onPage ? '' : ' on'}`}>+</i></div>}
+      {moving && <p class="moving">Tap the pocket to move it to, on this page or another. <button class="text-btn" onClick={() => setMoving(null)}>Cancel</button></p>}
+      <Swipe page={page} count={count + 1} go={go} panel={(n) => n === count
+        ? <button class="sleeve add-page" onClick={() => edit((b) => { b.pages.push(emptyPage(b)); })}><span>+</span>Add a page</button>
+        : <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
+          {binder.pages[n].slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
+            <button class={`pocket${moving?.page === n && moving.at === i ? ' held' : ''}`} onClick={() => tap(i)}
+              aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
+              {s ? <CardImage card={c} photo={s.photo} name={s.manual?.name} /> : <span class="art hole">+</span>}
+              {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
+            </button>); })}
+        </div></div>} />
       {open && slotAt !== null && (
         <Sheet key={slotAt} title={card?.name ?? open.manual!.name} close={() => setSlotAt(null)}>
           {card ? <><div class="detail"><CardImage card={card} photo={open.photo} /><dl>
@@ -171,7 +176,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
           <label>Name<input name="name" value={binder.name} required /></label><button class="btn">Save name</button></form>
         <Resize binder={binder} done={() => setEditing(false)} />
         <div class="row">
-          {binder.pages.length > 0 && <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete page ${page + 1} and its cards?`, 'Delete page')) { edit((b) => { b.pages.splice(page, 1); }); go(Math.max(0, page - 1)); setEditing(false); } }}>Delete page {page + 1}</button>}
+          {onPage && <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete page ${page + 1} and its cards?`, 'Delete page')) { edit((b) => { b.pages.splice(page, 1); }); go(Math.max(0, page - 1)); setEditing(false); } }}>Delete page {page + 1}</button>}
           <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete ${binder.name} and all its pages?`, 'Delete binder')) { back(); update((s) => { s.binders = s.binders.filter((b) => b.id !== binder.id); if (s.target === binder.id) s.target = null; }); } }}>Delete binder</button>
         </div></Sheet>}
     </main>
