@@ -7,7 +7,10 @@ export interface Card {
   language: string; /** the name as printed, when that isn't English */ printed?: string;
 }
 export interface CardSet { language: string; id: string; name: string; date: string; count: number }
-export interface Species { dex: number; name: string; gen: number }
+export interface Species {
+  dex: number; name: string; gen: number; types: string[]; /** same number: same evolution family */ family: number;
+  status: string; /** types of its regional forms */ forms?: Record<string, string[]>;
+}
 
 export let cards: Card[] = [];
 export let sets: CardSet[] = [];
@@ -48,7 +51,7 @@ export const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/
 const files = new Map<string, any>();
 async function get(name: string): Promise<any> {
   if (!files.has(name)) {
-    const res = await fetch(`${import.meta.env.BASE_URL}data/${name}.json`);
+    const res = await fetch(`${import.meta.env.BASE_URL}data/${name}.json`, { cache: 'no-cache' });
     if (!res.ok) throw new Error('The card list did not download.');
     files.set(name, await res.json());
   }
@@ -57,7 +60,7 @@ async function get(name: string): Promise<any> {
 
 export async function loadCatalog(languages: string[]): Promise<void> {
   const [kinds, ...packs] = await Promise.all([get('species'), ...languages.map(get)]);
-  species = kinds.map(([dex, name, gen]: any[]) => ({ dex, name, gen }));
+  species = kinds.map(([dex, name, gen, types, family, status, forms]: any[]) => ({ dex, name, gen, types, family, status, forms }));
   sets = []; cards = []; loaded = [];
   byKey.clear(); byDex.clear();
   packs.forEach((d, n) => {

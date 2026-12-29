@@ -63,3 +63,7 @@ Run both scripts together: the fingerprints refer to cards by their place in the
 Card data and reference fingerprints: [CardCorpus](https://cardcorpus.com), CC BY 4.0. Detector and orientation head: CardCorpus, Apache 2.0. The matcher (`public/models/matcher.onnx`) is a fine-tune of DINOv3, converted to ONNX and 8-bit weights here, and is under the [DINOv3 License](LICENSES/DINOv3-License.md). Built with DINOv3.
 
 Pokémon names and card pictures belong to Nintendo, Creatures, GAME FREAK and The Pokémon Company. Bindr is not affiliated with or endorsed by them.
+
+## Binder goals
+
+`src/goal.ts` reads a goal in plain words and finds its cards, without a server. Pokémon types, families and regional forms come from [PokéAPI](https://github.com/PokeAPI/pokeapi) (`scripts/build-species.mjs`).

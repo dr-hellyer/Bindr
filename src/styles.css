@@ -201,3 +201,26 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .btn.gap { margin-bottom: 10px; }
 .need small { display: block; color: var(--soft); }
 .kept .art { background: none; outline: 1.5px dashed var(--soft); outline-offset: -1px; }
+.goal { width: 100%; display: grid; gap: 7px; padding: 12px 14px; margin: 4px 0 6px; border-radius: 10px; background: var(--sleeve); }
+.goal .bar { margin: 0; height: 5px; }
+.goal small { color: var(--soft); font-size: 14px; }
+.goal small b { color: var(--ink); }
+.goal-text { font-weight: 500; }
+.ask-goal { color: var(--soft); border: 1.5px dashed var(--line); background: none; }
+.goal-in { display: grid; gap: 6px; color: var(--soft); font-size: 14px; }
+.goal-in textarea { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--ground); color: var(--ink); font: inherit; font-size: 16px; resize: vertical; }
+.tries { display: grid; gap: 8px; }
+.tries .btn { justify-content: flex-start; text-align: left; font-weight: 500; }
+.tries .hint { margin: 12px 0 0; }
+.notice { margin: 10px 0 0; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--red); font-size: 14.5px; }
+.said, .who { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+.said span { padding: 4px 10px; border-radius: 6px; background: var(--pocket); color: var(--teal); font-size: 14.5px; }
+.goal-in ~ .either { margin-top: 8px; }
+.either button { font-size: 14.5px; padding: 0 4px; }
+.tick { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 6px; font-size: 14.5px; }
+.tick input { width: 20px; height: 20px; accent-color: var(--yellow); flex: none; }
+.who button { min-height: 38px; padding: 0 11px; border-radius: 19px; background: var(--pocket); font-size: 14.5px; }
+.who small { color: var(--soft); margin-left: 6px; }
+.who .off { background: none; outline: 1px solid var(--line); outline-offset: -1px; color: var(--soft); text-decoration: line-through; }
+.tot b { font-size: 19px; }
+.tot small { display: block; color: var(--soft); font-size: 14px; margin-top: 4px; }

@@ -24,13 +24,14 @@ export function dexOf(b: Binder, page: number): (at: number) => number | null {
 }
 
 /** Where one new card belongs: the pocket kept for it, one kept for that Pokémon, the first empty one, or a new page. */
-export function spotFor(b: Binder, card: Card | null): { page: number; at: number; why: 'kept' | 'free' | 'new' } {
+export function spotFor(b: Binder, card: Card | null, variant?: string): { page: number; at: number; why: 'kept' | 'free' | 'new' } {
   const find = (ok: (s: Slot | null, page: number, at: number) => boolean) => {
     for (const [page, p] of b.pages.entries()) { const at = p.slots.findIndex((s, i) => ok(s, page, i)); if (at >= 0) return { page, at }; }
   };
-  const dex = b.pages.map((_, n) => dexOf(b, n));
-  const kept = card && (find((s) => s?.want === card.key)
-    ?? find((s, page, at) => !!s?.missing && !s.want && !!card.dex?.includes(dex[page](at) ?? -1)));
+  const guesses = new Map<number, (at: number) => number | null>();
+  const dexAt = (page: number, at: number) => { if (!guesses.has(page)) guesses.set(page, dexOf(b, page)); return guesses.get(page)!(at); };
+  const kept = card && (find((s) => s?.want === card.key && (!s.variant || !variant || s.variant === variant))
+    ?? find((s, page, at) => !!s?.missing && !s.want && !!card.dex?.includes(s.dex ?? dexAt(page, at) ?? -1)));
   if (kept) return { ...kept, why: 'kept' };
   const free = find((s) => !s);
   return free ? { ...free, why: 'free' } : { page: b.pages.length, at: 0, why: 'new' };

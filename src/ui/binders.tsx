@@ -4,6 +4,7 @@ import { dexOf, spotFor } from '../order';
 import { slotPrice, total } from '../prices';
 import { addBinder, emptyPage, plan, resized, state, update, type Binder, type Slot } from '../store';
 import { SIZES } from '../vision/grid';
+import { GoalBox } from './goal';
 import { Swipe } from './swipe';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { keepPhotos } from '../photos';
@@ -86,6 +87,22 @@ export function WrongSize({ binder, size, close, use, make }: { binder: Binder; 
   );
 }
 
+/** Puts one card where it belongs in a binder (see spotFor). */
+export async function placeCard(id: string, card: Card | null, slot: Slot, photo: Promise<Blob | undefined>): Promise<{ text: string; page: number }> {
+  const blob = await photo, own = blob ? crypto.randomUUID() : undefined;
+  if (blob) await keepPhotos(new Map([[own!, blob]]));
+  let page = 0, text = '';
+  update((s) => {
+    const b = s.binders.find((x) => x.id === id)!, spot = spotFor(b, card, slot.variant);
+    if (spot.why === 'new') b.pages.push(emptyPage(b));
+    b.pages[spot.page].slots[spot.at] = { ...slot, ...(own ? { photo: own } : {}) };
+    page = spot.page;
+    const name = card?.name ?? slot.manual!.name;
+    text = spot.why === 'kept' ? `${name} replaced its placeholder on page ${page + 1} of ${b.name}.` : `Added ${name} to page ${page + 1} of ${b.name}.`;
+  });
+  return { text, page };
+}
+
 /** Puts one scanned card into a binder, whatever else is on the page it was seen on. */
 export function AddTo({ card, slot, photo, close, done }: {
   card: Card | null; slot: Slot; photo: Promise<Blob | undefined>; close: () => void; done: (text: string, binder: string, page: number) => void;
@@ -95,26 +112,18 @@ export function AddTo({ card, slot, photo, close, done }: {
   const add = async (id: string) => {
     if (busy.current) return;
     busy.current = true;
-    const blob = await photo, own = blob ? crypto.randomUUID() : undefined;
-    if (blob) await keepPhotos(new Map([[own!, blob]]));
-    let page = 0, name = '';
-    update((s) => {
-      const b = s.binders.find((x) => x.id === id)!, spot = spotFor(b, card);
-      if (spot.why === 'new') b.pages.push(emptyPage(b));
-      b.pages[spot.page].slots[spot.at] = { ...slot, ...(own ? { photo: own } : {}) };
-      page = spot.page; name = b.name;
-    });
-    done(`Added ${card?.name ?? slot.manual!.name} to page ${page + 1} of ${name}.`, id, page);
+    const to = await placeCard(id, card, slot, photo);
+    done(to.text, id, to.page);
   };
   if (making) return <NewBinder close={() => setMaking(false)} done={add} />;
-  const list = state.binders.map((b) => ({ b, spot: spotFor(b, card), have: card ? slotsOf(b).filter((s) => s.card === card.key).length : 0 }));
+  const list = state.binders.map((b) => ({ b, spot: spotFor(b, card, slot.variant), have: card ? slotsOf(b).filter((s) => s.card === card.key).length : 0 }));
   // a binder keeping a pocket for this card comes first
   list.sort((x, y) => Number(y.spot.why === 'kept') - Number(x.spot.why === 'kept'));
   return (
     <Sheet title={`Add ${card?.name ?? slot.manual!.name}`} close={close}>
       <div class="choices">
         {list.map(({ b, spot, have }) => <button class="btn quiet to" onClick={() => add(b.id)}><b>{b.name}</b>
-          <small>{spot.why === 'kept' ? `Goes in the pocket kept for it, page ${spot.page + 1}` : spot.why === 'free' ? `First empty pocket, page ${spot.page + 1}` : 'Starts a new page'}{have > 0 && ` · you have ${have}`}</small></button>)}
+          <small>{spot.why === 'kept' ? `Replaces its placeholder, page ${spot.page + 1}` : spot.why === 'free' ? `First empty pocket, page ${spot.page + 1}` : 'Starts a new page'}{have > 0 && ` · you have ${have}`}</small></button>)}
         <button class={list.length ? 'btn quiet' : 'btn'} onClick={() => setMaking(true)}>New binder</button>
       </div>
     </Sheet>
@@ -183,6 +192,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
     <main class="screen">
       <header class="top"><button class="back" onClick={back} aria-label="All binders">‹</button><h1>{binder.name}</h1>
         <button class="btn quiet small" onClick={() => setEditing(true)}>Edit</button></header>
+      <GoalBox binder={binder} />
       <div class="pager">
         {onPage ? <label class="jump"><b>Page {page + 1}</b> of {count}
           <select aria-label="Go to page" value={page} onChange={(e) => go(+e.currentTarget.value)}>
@@ -192,14 +202,14 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
       </div>
       {count > 0 && count <= 15 && <div class="dots" aria-hidden="true">{binder.pages.map((_, n) => <i class={n === page ? 'on' : ''} />)}<i class={`plus${onPage ? '' : ' on'}`}>+</i></div>}
       {moving && <p class="moving">Tap the pocket to move it to, on this page or another. <button class="text-btn" onClick={() => setMoving(null)}>Cancel</button></p>}
-      <Swipe page={page} count={count + 1} go={go} panel={(n) => { const dex = dexOf(binder, n); return n === count
+      <Swipe page={page} count={count + 1} go={go} panel={(n) => { const order = dexOf(binder, n), dex = (i: number) => binder.pages[n].slots[i]?.dex ?? order(i); return n === count
         ? <button class="sleeve add-page" onClick={() => edit((b) => { b.pages.push(emptyPage(b)); })}><span>+</span>Add a page</button>
         : <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
           {binder.pages[n].slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined, want = s?.want ? byKey.get(s.want) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
             <button class={`pocket${moving?.page === n && moving.at === i ? ' held' : ''}${s?.missing ? ' kept' : ''}`} onClick={() => tap(i)}
               aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s?.missing ? `Still to find${want || nameOf(dex(i)) ? `: ${want?.name ?? nameOf(dex(i))}` : ''}` : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
-              {s ? <CardImage card={c ?? want} photo={s.photo} name={s.manual?.name} dim={s.missing} /> : <span class="art hole">+</span>}
-              {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : s.missing ? <span class="need">Need {want?.name ?? nameOf(dex(i)) ?? 'this card'}{want && <><small>{setName(want)}</small><PriceTag slot={{ card: want.key }} /></>}</span> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
+              {s ? <CardImage card={c ?? want} photo={s.photo} name={s.manual?.name ?? (s.missing ? nameOf(dex(i)) : undefined)} dim={s.missing} /> : <span class="art hole">+</span>}
+              {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : s.missing ? <span class="need">Need {want?.name ?? nameOf(dex(i)) ?? 'this card'}{want && <><small>{setName(want)}{s.variant && `, ${want.variants.find((x) => x.id === s.variant)?.label}`}</small><PriceTag slot={{ card: want.key, variant: s.variant }} /></>}</span> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
             </button>); })}
         </div></div>; }} />
       <button class="btn quiet wide" onClick={() => setPlanning(true)}>Add placeholders</button>
@@ -219,7 +229,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
             <button class="btn quiet danger" onClick={() => { put(slotAt, null); setSlotAt(null); }}>Remove</button>
           </div>
         </Sheet>)}
-      {picking !== null && <Picker planning={!!slots[picking]?.want} plan={(keys) => keep(picking, keys)} dex={slots[picking]?.missing && nameOf(dexOf(binder, page)(picking)) ? dexOf(binder, page)(picking) : null} close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.missing ? undefined : slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}
+      {picking !== null && <Picker planning={!!slots[picking]?.want} plan={(keys) => keep(picking, keys)} dex={(() => { const s = slots[picking], d = s?.missing ? s.dex ?? dexOf(binder, page)(picking) : null; return nameOf(d) ? d : null; })()} close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.missing ? undefined : slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}
         remove={slots[picking] && !slots[picking]!.card && !slots[picking]!.manual ? () => { put(picking, null); setPicking(null); } : undefined} />}
       {editing && <Sheet title="Edit binder" close={() => setEditing(false)}>
         <form class="form" onSubmit={(e) => { e.preventDefault(); const n = String(new FormData(e.currentTarget).get('name')).trim(); if (n) edit((b) => { b.name = n; }); setEditing(false); }}>

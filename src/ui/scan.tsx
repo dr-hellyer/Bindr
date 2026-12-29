@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { byKey, cards, nameOf, LANGUAGES, languageTag, sets, type Card } from '../catalog';
 import { money, priceOf, slotPrice, total } from '../prices';
-import { inOrder } from '../order';
+import { inOrder, spotFor } from '../order';
 import { keepPhotos } from '../photos';
 import { file, PAGE } from '../site';
 import { scanner } from '../scanner';
@@ -9,8 +9,9 @@ import { fitPage, rescanned, samePage, state, update, type Binder, type Slot } f
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
 import { inferGrid, snapSize } from '../vision/grid';
 import type { Seen } from '../vision/worker';
-import { AddTo, NewBinder, WrongSize } from './binders';
+import { AddTo, NewBinder, placeCard, WrongSize } from './binders';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { wanted } from './goal';
 import { Picker } from './picker';
 
 /** Below this the picture isn't a card we know (a foreign print, a card back, glare). */
@@ -134,10 +135,12 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   };
   const shift = inOrder(items.flatMap((it, i) => (it.card ? [{ at: pocketNo(grid.cells[i]), dex: it.card.dex }] : [])));
   const needs = items.map((it, i) => (it.slot?.missing && shift !== null && nameOf(pocketNo(grid.cells[i]) + shift) ? pocketNo(grid.cells[i]) + shift : null));
+  const isWanted = useMemo(wanted, [state]);
+  const hunt = items.map((i) => !!i.card && isWanted(i.card.key, i.slot?.variant, i.card.dex)), hunted = hunt.filter(Boolean).length;
   const target = state.binders.find((b) => b.id === state.target) ?? null;
 
   // the overlay: drawn every frame, easing between answers so outlines glide
-  const latest = useRef({ items, needs, view }); latest.current = { items, needs, view };
+  const latest = useRef({ items, needs, hunt, view }); latest.current = { items, needs, hunt, view };
   useEffect(() => {
     if (mode === 'off') return;
     const eased = new Map<number, number[]>();
@@ -145,7 +148,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const cv = canvas.current; if (!cv) return;
-      const { items, needs, view } = latest.current;
+      const { items, needs, hunt, view } = latest.current;
       const r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
       if (cv.width !== Math.round(W * r)) cv.width = Math.round(W * r);
       if (cv.height !== Math.round(H * r)) cv.height = Math.round(H * r);
@@ -159,7 +162,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
         const next = now.map((v, i) => v + (goal[i] - v) * 0.35);
         eased.set(c.id, next);
         const q = [0, 2, 4, 6].map((i) => put(next[i], next[i + 1])) as Quad;
-        label(g, q, slot, card, c.looks > 0, nameOf(needs[n]));
+        label(g, q, slot, card, c.looks > 0, nameOf(needs[n]), hunt[n]);
       }
     };
     draw();
@@ -296,6 +299,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
 
   const kept = open !== null && held.current?.id === open ? held.current : null;
   const openItem = items.find((i) => i.c.id === open) ?? (kept && { c: kept, slot: slotFor(kept), card: cardFor(kept) }), pickItem = items.find((i) => i.c.id === picking);
+  const replaces = openItem?.card ? state.binders.map((b) => ({ b, spot: spotFor(b, openItem.card, openItem.slot?.variant) })).filter((x) => x.spot.why === 'kept') : [];
   return (
     <main class="scan">
       {mode === 'live' ? <video ref={video} playsInline muted /> : <canvas ref={still} class="still" />}
@@ -303,7 +307,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       <div class="scan-top">
         <button class="round" aria-label="Stop scanning" onClick={() => { setMode('off'); setView(NOTHING); }}>✕</button>
         <div class="sum" aria-live="off"><b>{known.length || blanks ? sum.text : 'Looking…'}</b>
-          <small>{view.cards.length ? `${known.length} of ${view.cards.length - blanks} cards${blanks ? ` · ${blanks} to find` : ''}${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Fit the whole page in view'}</small></div>
+          <small>{view.cards.length ? `${known.length} of ${view.cards.length - blanks} cards${hunted ? ` · ${hunted} wanted` : ''}${blanks ? ` · ${blanks} to find` : ''}${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Fit the whole page in view'}</small></div>
         {torch !== null && <button class={`round${torch ? ' on' : ''}`} aria-label="Light" aria-pressed={torch} onClick={() => {
           const track = (video.current?.srcObject as MediaStream)?.getVideoTracks()[0];
           track?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }).then(() => setTorch(!torch)).catch(() => {});
@@ -331,7 +335,12 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
           <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
           <Finishes card={openItem.card} value={openItem.slot!.variant!} change={(variant) => fix(openItem.c.id, { variant })} />
           <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}
-        {openItem.slot && !openItem.slot.missing && <button class="btn wide" onClick={() => { setAdding({ slot: openItem.slot!, card: openItem.card }); setOpen(null); }}>Add to binder</button>}
+        {replaces.map(({ b, spot }) => <button class="btn wide" onClick={async () => {
+          const { slot, card } = openItem; setOpen(null);
+          const to = await placeCard(b.id, card, slot!, shot.current);
+          navigator.vibrate?.(30); setToast({ text: to.text, go: () => openPage(b.id, to.page) });
+        }}>Replace placeholder in {b.name}, page {spot.page + 1}</button>)}
+        {openItem.slot && !openItem.slot.missing && <button class={`btn wide${replaces.length ? ' quiet' : ''}`} onClick={() => { setAdding({ slot: openItem.slot!, card: openItem.card }); setOpen(null); }}>Add to binder</button>}
         <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>{openItem.slot && !openItem.slot.missing ? 'Wrong card? Choose another' : 'Choose a card'}</button>
       </Sheet>}
       {adding && <AddTo {...adding} photo={shot.current} close={() => setAdding(null)} done={(text, binder, page) => { setAdding(null); navigator.vibrate?.(30); setToast({ text, go: () => openPage(binder, page) }); }} />}
@@ -354,12 +363,12 @@ function clip(g: CanvasRenderingContext2D, s: string, max: number) {
   return s.trimEnd() + '…';
 }
 
-function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Card | null, read: boolean, need?: string) {
+function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Card | null, read: boolean, need?: string, hunted?: boolean) {
   const w = widthOf(q), h = heightOf(q), [cx, cy] = centre(q);
   g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
   g.lineJoin = 'round'; const has = slot && !slot.missing;
   g.lineWidth = has ? 2.5 : 1.5;
-  g.strokeStyle = has ? '#ffd23f' : 'rgba(255,255,255,.65)';
+  g.strokeStyle = hunted ? '#7fe0d0' : has ? '#ffd23f' : 'rgba(255,255,255,.65)';
   g.setLineDash(has ? [] : [6, 5]); g.stroke(); g.setLineDash([]);
   g.save(); g.translate(cx, cy); g.rotate(Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]));
   g.textBaseline = 'alphabetic';
@@ -375,6 +384,12 @@ function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Ca
     g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'left'; g.fillStyle = '#b9c1ce';
     g.fillText(clip(g, need ? `Need ${need}` : 'To find', room), -w / 2 + pad, h / 2 - 7.5 * s);
     g.restore(); return;
+  }
+  if (hunted) {
+    g.font = `600 ${12.5 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'left';
+    const tw = g.measureText('Wanted').width + 10 * s;
+    g.fillStyle = '#7fe0d0'; g.fillRect(-w / 2 + 1, -h / 2 + 1, tw, 18 * s);
+    g.fillStyle = '#14171c'; g.fillText('Wanted', -w / 2 + 1 + 5 * s, -h / 2 + 14 * s);
   }
   const variant = card?.variants.find((v) => v.id === slot.variant)?.label ?? slot.manual?.language ?? '';
   const p = card ? priceOf(card, slot.variant!) : slotPrice(slot, () => undefined);

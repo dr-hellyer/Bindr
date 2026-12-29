@@ -2,9 +2,12 @@ import { useEffect, useState } from 'preact/hooks';
 
 export interface Manual { name: string; language: string; set: string; number: string; price: number | null; currency: string }
 /** With only a photo: a card that was seen but not recognised. */
-export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string; /** holds a placeholder: a card still to find */ missing?: true; /** which card it is kept for, if chosen */ want?: string }
+export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string; /** holds a placeholder: a card still to find */ missing?: true; /** which card it is kept for, if chosen */ want?: string;
+  /** or which Pokémon, any card */ dex?: number; /** put there by the binder's goal */ auto?: true }
+/** What a binder is for, in the person's words, and what they changed about how it was read. */
+export interface Goal { text: string; each?: 'card' | 'finish' | 'pokemon'; order?: 'dex' | 'date'; /** World Championships decks too */ decks?: boolean; /** Pokémon left out */ skip?: string[] }
 export interface Page { slots: (Slot | null)[] }
-export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[] }
+export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[]; goal?: Goal }
 export type Source = 'tcgplayer' | 'cardmarket';
 export interface State { version: 1; binders: Binder[]; target: string | null; source: Source; currency: string; /** what the scanner looks for */ languages: string[] }
 
@@ -85,14 +88,17 @@ export const photosUsed = (s: State) => new Set(s.binders.flatMap((b) => b.pages
 
 /** A new scan of a page, without forgetting which cards its pockets are kept for. */
 export const rescanned = (old: Page, now: Page): Page =>
-  ({ slots: now.slots.map((s, i) => { const o = old.slots[i]; return o?.want && (!s || s.missing) ? o : s; }) });
+  ({ slots: now.slots.map((s, i) => { const o = old.slots[i]; 
+    if ((o?.want || o?.dex) && (!s || s.missing)) return o;
+    // the plan says which finish this copy was to be
+    return s?.card && o?.missing && o.want === s.card && o.variant ? { ...s, variant: o.variant } : s; }) });
 
 /** Keeps pockets for cards still to find: from this one on, in order, passing over any in use. Returns the last page used. */
-export function plan(b: Binder, page: number, at: number, keys: string[]): number {
-  for (const want of keys) {
+export function plan(b: Binder, page: number, at: number, wants: (string | Slot)[]): number {
+  for (const want of wants) {
     while (page < b.pages.length && b.pages[page].slots[at] !== null) if (++at >= b.rows * b.cols) { at = 0; page++; }
     if (page >= b.pages.length) { page = b.pages.length; at = 0; b.pages.push(emptyPage(b)); }
-    b.pages[page].slots[at] = { missing: true, want };
+    b.pages[page].slots[at] = typeof want === 'string' ? { missing: true, want } : want;
   }
   return Math.min(page, b.pages.length - 1);
 }
