@@ -2,8 +2,8 @@
 
   python scripts/build-models.py <weights folder> <pokemon-card-scanner clone>
 
-Writes public/models: the detector and the matcher as ONNX, the English part
-of the reference index at 8 bits a number, and the orientation head.
+Writes public/models: the detector and the matcher as ONNX, the reference
+index at 8 bits a number in one pack per language, and the orientation head.
 """
 import json
 import sys
@@ -62,25 +62,29 @@ heads = load_file(str(weights / "models/heads.safetensors"))
 np.concatenate([heads["orient_hidden"].numpy().ravel(), heads["orient_probe"].numpy().ravel()]) \
     .astype("<f4").tofile(out / "heads.bin")
 
-catalog = json.loads(Path("public/data/catalog.json").read_text())
-at = {f"{catalog['sets'][c[0]][0]}/{c[1]}": i for i, c in enumerate(catalog["cards"])}
-index = Index(weights / "index", catalogs=["english"])
-# some reprints are listed with the very same picture: each gets a row of its own
-shown = {}
-for i, c in enumerate(catalog["cards"]):
-    shown.setdefault(c[5], []).append(i)
-rows, cards = [], []
+# every language's cards, and one pack of fingerprints for each
+index = Index(weights / "index")
+at, shown, packs = {}, {}, {}
+for path in sorted(Path("public/data").glob("*.json")):
+    if path.stem == "species":
+        continue
+    catalog = json.loads(path.read_text())
+    packs[path.stem] = ([], [])
+    for i, c in enumerate(catalog["cards"]):
+        at[f"{catalog['sets'][c[0]][0]}/{c[1]}"] = (path.stem, i)
+        shown.setdefault(c[5], []).append((path.stem, i))
 for r, handle in enumerate(index.handles):
     card = index.cards.get(handle)
-    i = at.get(card["print"]) if card and card.get("print") else None
-    for i in dict.fromkeys(([i] if i is not None else []) + shown.get(handle, [])):
-        rows.append(r)
-        cards.append(i)
-vectors = index.embeddings[rows]
-np.clip(np.round(vectors * 127 * 4), -127, 127) \
-    .astype(np.int8).tofile(out / "index-vectors.bin")
-np.asarray(cards, dtype="<u2").tofile(out / "index-cards.bin")
-print(f"{len(rows)} pictures of {len(set(cards))} of {len(at)} cards")
+    own = at.get(card["print"]) if card and card.get("print") else None
+    # some reprints are listed with the very same picture: each gets a row of its own
+    for name, i in dict.fromkeys(([own] if own else []) + shown.get(handle, [])):
+        packs[name][0].append(r)
+        packs[name][1].append(i)
+for name, (rows, cards) in packs.items():
+    vectors = np.clip(np.round(index.embeddings[rows] * 508), -127, 127).astype(np.int8)
+    vectors.tofile(out / f"vectors-{name}.bin")
+    np.asarray(cards, dtype="<u2").tofile(out / f"cards-{name}.bin")
+    print(f"{name}: {len(rows)} pictures of {len(set(cards))} cards")
 
 # known answers, so the browser can tell a graphics chip that computes wrongly
 import onnxruntime as ort  # noqa: E402

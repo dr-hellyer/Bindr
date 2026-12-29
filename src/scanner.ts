@@ -1,4 +1,5 @@
-import { cards } from './catalog';
+import { loaded, sets, cards } from './catalog';
+import { state } from './store';
 import type { FromWorker, ToWorker } from './vision/worker';
 
 export type Status =
@@ -30,7 +31,9 @@ class Scanner {
       else this.fail(data.message);
     };
     this.worker.onerror = (e) => this.fail(e.message || 'The scanner stopped.');
-    this.send({ type: 'init', base: new URL(import.meta.env.BASE_URL, location.href).href, sets: Uint16Array.from(cards, (c) => c.set), tryGpu: this.tryGpu });
+    this.send({ type: 'init', base: new URL(import.meta.env.BASE_URL, location.href).href, sets: Uint16Array.from(cards, (c) => c.set),
+      languageOf: Uint8Array.from(sets, (s) => loaded.findIndex((l) => l.language === s.language)),
+      packs: loaded.filter((l) => state.languages.includes(l.language)), tryGpu: this.tryGpu });
   }
 
   /** A graphics driver can stall for good while starting. Give it a while, then do without it. */
@@ -38,6 +41,9 @@ class Scanner {
     clearTimeout(this.watchdog);
     if (this.tryGpu) this.watchdog = setTimeout(() => { this.tryGpu = false; this.retry(); }, 25000) as unknown as number;
   }
+
+  /** Stops it, so the next scan starts with the languages now chosen. */
+  stop() { clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.waiting = []; this.set({ state: 'idle' }); }
 
   retry() { clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.start(); }
   reset() { this.send({ type: 'reset' }); }

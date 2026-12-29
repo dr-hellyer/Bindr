@@ -10,7 +10,7 @@ import { DIM, Tracker, type Match } from './tracker';
 
 export interface Seen { id: number; quad: Quad; looks: number; matches: Match[] }
 export type ToWorker =
-  | { type: 'init'; base: string; sets: Uint16Array; tryGpu: boolean }
+  | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean }
   | { type: 'frame'; bitmap: ImageBitmap; still: boolean }
   | { type: 'reset' };
 export type FromWorker =
@@ -23,7 +23,7 @@ const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
 const CONF = 0.25;
 
 let detector: ort.InferenceSession, matcher: ort.InferenceSession;
-let index: Index, setOf: Uint16Array, heads: Float32Array;
+let index: Index, setOf: Uint16Array, languageOf: Uint8Array, heads: Float32Array;
 let live = new Tracker();
 let gpu = false;
 /** How many cards to fingerprint per live frame; follows the phone's speed. */
@@ -58,15 +58,16 @@ async function fetchAll(base: string, names: string[]): Promise<ArrayBuffer[]> {
   }));
 }
 
-async function init(base: string, sets: Uint16Array, tryGpu: boolean) {
-  setOf = sets;
+async function init({ base, sets, languageOf: of, packs, tryGpu }: Extract<ToWorker, { type: 'init' }>) {
+  setOf = sets; languageOf = of;
   // the glue has to be its own file: extra threads start by loading it again
   ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs: new URL(glueUrl, self.location.href).href };
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';
-  const [det, mat, vec, cards, head, check] = await fetchAll(base,
-    ['detector.onnx', 'matcher.onnx', 'index-vectors.bin', 'index-cards.bin', 'heads.bin', 'check.bin']);
-  index = new Index(new Int8Array(vec), new Uint16Array(cards));
+  const [det, mat, head, check, ...pack] = await fetchAll(base,
+    ['detector.onnx', 'matcher.onnx', 'heads.bin', 'check.bin',
+      ...packs.flatMap((p) => [`vectors-${p.language}.bin`, `cards-${p.language}.bin`])]);
+  index = new Index(packs.map((p, i) => ({ vectors: new Int8Array(pack[2 * i]), cards: new Uint16Array(pack[2 * i + 1]), from: p.from })));
   heads = new Float32Array(head);
   const adapter = tryGpu ? await (navigator as any).gpu?.requestAdapter().catch(() => null) : null;
   // a "fallback adapter" is the processor pretending to be a graphics chip
@@ -202,7 +203,7 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
   }
 
   const shown = tracker.tracks.filter((t) => t.missed <= 1);
-  const settled = settle(shown.filter((t) => !t.doubt), setOf);
+  const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf);
   post({
     type: 'seen', width: w, height: h, ms: performance.now() - t0,
     cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.looks, matches: settled.get(t) ?? [] })),
@@ -211,7 +212,7 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
 
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   try {
-    if (data.type === 'init') await init(data.base, data.sets, data.tryGpu);
+    if (data.type === 'init') await init(data);
     else if (data.type === 'reset') live = new Tracker();
     else await frame(data.bitmap, data.still);
   } catch (e) {

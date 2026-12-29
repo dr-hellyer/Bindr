@@ -1,4 +1,5 @@
 import { useState } from 'preact/hooks';
+import { LANGUAGES } from '../catalog';
 import { scanner } from '../scanner';
 import { parseState, state, update, type Source } from '../store';
 
@@ -29,6 +30,13 @@ export function Settings() {
         <label>Currency<select value={state.currency} onChange={(e) => { const v = e.currentTarget.value; update((s) => { s.currency = v; }); }}>
           {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY'].map((c) => <option>{c}</option>)}</select></label>
         <p class="hint">eBay sold listings and PriceCharting open from a card's details. Neither lets a web app read its prices for free.</p>
+        <fieldset><legend>Languages to scan</legend>
+          <div class="langs">{LANGUAGES.map(([id, name, , mb]) => { const on = state.languages.includes(id); return (
+            <label class={on ? 'on' : ''}><input type="checkbox" checked={on} disabled={on && state.languages.length === 1} onChange={() => {
+              update((s) => { s.languages = on ? s.languages.filter((l) => l !== id) : LANGUAGES.map((l) => l[0]).filter((l) => l === id || s.languages.includes(l)); });
+              scanner.stop();
+            }} /><span>{name}</span><small>{mb} MB</small></label>); })}</div></fieldset>
+        <p class="hint">Turn on only the ones you collect. The same card in two languages looks nearly alike, so every extra language makes mix-ups more likely.</p>
         <h2>Backup</h2>
         <p class="hint">Your binders are kept in this browser only. Save a copy now and then, or to move to another phone.</p>
         <div class="row"><button class="btn" onClick={save}>Save backup</button>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { byKey, cards, type Card } from '../catalog';
+import { byKey, cards, LANGUAGES, languageTag, sets, type Card } from '../catalog';
 import { money, priceOf, slotPrice, total } from '../prices';
 import { scanner } from '../scanner';
 import { fitPage, samePage, state, update, type Slot } from '../store';
@@ -233,7 +233,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
         {camError && <p class="error" role="alert">{camError}</p>}
         <button class="btn big" onClick={() => start('live')}>Start scanning</button>
         <PhotoButton text="Scan a photo" />
-        <p class="hint">The first scan downloads the card scanner, about 60 MB. After that it is stored on your phone.</p>
+        <p class="hint">The first scan downloads the card scanner, about {40 + LANGUAGES.filter((l) => state.languages.includes(l[0])).reduce((s, l) => s + l[3], 0)} MB. After that it is stored on your phone. Choose the languages it knows in Settings.</p>
       </div>
     </main>
   );
@@ -271,7 +271,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); if (known.length) savePage(id); }} />}
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? 'Not recognised'} close={() => setOpen(null)}>
         {openItem.card && <>
-          <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
+          <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
           <Finishes card={openItem.card} value={openItem.slot!.variant!} change={(variant) => fix(openItem.c.id, { variant })} />
           <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}
         <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>Wrong card? Choose another</button>
@@ -316,7 +316,7 @@ function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Ca
   g.fillStyle = '#fff'; g.font = `600 ${14 * s}px "Barlow Condensed", sans-serif`;
   g.fillText(clip(g, card?.name ?? slot.manual!.name, room), -w / 2 + pad, top + 14.5 * s);
   g.fillStyle = '#b9c1ce'; g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`;
-  g.fillText(clip(g, card ? `${card.number} ${setName(card)}` : slot.manual!.number, room), -w / 2 + pad, top + 27.5 * s);
+  g.fillText(clip(g, card ? card.language === 'english' ? `${card.number} ${setName(card)}` : `${languageTag(card.language)} ${card.number} ${sets[card.set].name}` : slot.manual!.number, room), -w / 2 + pad, top + 27.5 * s);
   g.fillStyle = p ? '#ffd23f' : '#b9c1ce'; g.font = `600 ${16 * s}px "Barlow Condensed", sans-serif`;
   const price = p ? money(p) : p === undefined ? '…' : 'No price';
   g.fillText(price, -w / 2 + pad, top + 44 * s);

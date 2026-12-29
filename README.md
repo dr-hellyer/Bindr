@@ -21,7 +21,7 @@ Each frame goes through `src/vision/worker.ts`, off the main thread:
 
 1. **Find** every card's four corners (`detector.onnx`, 5.5 MB).
 2. **Follow** each card from frame to frame (`tracker.ts`), so several looks are pooled and a page turn starts over.
-3. **Recognise** it: straighten the card, turn its picture into a fingerprint (`matcher.onnx`, 26 MB) and find the nearest of 41,077 reference fingerprints (`match.ts`). Among near-identical reprints it leans to the set the rest of the page is from.
+3. **Recognise** it: straighten the card, turn its picture into a fingerprint (`matcher.onnx`, 26 MB) and find the nearest reference fingerprint in the languages chosen (`match.ts`). Among near-identical reprints it leans to the set and language the rest of the page is from.
 4. **Lay out** the page: rows, columns and empty pockets (`grid.ts`).
 
 The models run in ONNX Runtime Web, on the graphics chip through WebGPU when there is one, otherwise on the processor. A self-check at start compares both with known answers.
@@ -32,7 +32,8 @@ With nine cards in view, a collector number is only a few pixels tall, foil glar
 
 ## Limits
 
-- **English cards only.** Others are left for you to pick or type in; sometimes a foreign card with the same art as an English one is named as the English one.
+- **Languages:** 16, each a separate download chosen in Settings; English and Japanese are on at first. The same card in two languages looks nearly alike, so extra languages cost accuracy. On six test photos: English + Japanese 48 of 48 cards right, plus Simplified Chinese 54 of 55, all sixteen 42 of 57 (mostly English cards named as a European translation).
+- A card in a language that is off is left for you to pick, or named as its twin in one that is on.
 - **Finish is not detected.** A card starts as its standard copy; tap it for holo, reverse holo, 1st Edition and so on.
 - **Same-art reprints** can come out as the wrong set. Hold the card to choose another.
 - **Prices** are CardCorpus's daily TCGplayer and Cardmarket figures, for ungraded cards. eBay sold and PriceCharting are links.

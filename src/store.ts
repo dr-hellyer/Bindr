@@ -5,10 +5,10 @@ export interface Slot { card?: string; variant?: string; manual?: Manual }
 export interface Page { slots: (Slot | null)[] }
 export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[] }
 export type Source = 'tcgplayer' | 'cardmarket';
-export interface State { version: 1; binders: Binder[]; target: string | null; source: Source; currency: string }
+export interface State { version: 1; binders: Binder[]; target: string | null; source: Source; currency: string; /** what the scanner looks for */ languages: string[] }
 
 const KEY = 'bindr';
-const blank: State = { version: 1, binders: [], target: null, source: 'tcgplayer', currency: 'USD' };
+const blank: State = { version: 1, binders: [], target: null, source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese'] };
 
 export function parseState(text: string): State {
   const s = JSON.parse(text);
@@ -40,6 +40,12 @@ export function useStore(): State {
   const [, bump] = useState(0);
   useEffect(() => { const f = () => bump((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
   return state;
+}
+
+/** Languages to load cards for: those being scanned, and any already in a binder. */
+export function languagesInUse(s: State): string[] {
+  const held = s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((x) => (x?.card ? [x.card.split('/')[0]] : []));
+  return [...new Set([...s.languages, ...held])];
 }
 
 export const emptyPage = (b: { rows: number; cols: number }): Page => ({ slots: Array(b.rows * b.cols).fill(null) });

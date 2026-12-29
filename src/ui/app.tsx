@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { loadCatalog } from '../catalog';
 import { onPrices } from '../prices';
-import { useStore } from '../store';
+import { scanner } from '../scanner';
+import { languagesInUse, useStore } from '../store';
 import { Binders } from './binders';
 import { Pokedex } from './pokedex';
 import { Scan } from './scan';
@@ -16,13 +17,17 @@ const TABS: [Tab, string, string][] = [
 ];
 
 export function App() {
-  useStore();
+  const languages = languagesInUse(useStore()).join();
   const [, bump] = useState(0);
   const [ready, setReady] = useState<true | false | string>(false);
   const [tab, setTab] = useState<Tab>('scan');
   const [open, setOpen] = useState<{ binder: string; page: number } | null>(null);
   useEffect(() => onPrices(() => bump((n) => n + 1)), []);
-  useEffect(() => { loadCatalog().then(() => setReady(true), (e) => setReady(e.message)); }, []);
+  useEffect(() => {
+    let off = false;
+    loadCatalog(languages.split(',')).then(() => { if (!off) { scanner.stop(); /* card numbers have moved */ setReady(true); bump((n) => n + 1); } }, (e) => { if (!off) setReady(e.message); });
+    return () => { off = true; };
+  }, [languages]);
 
   if (ready !== true) return (
     <main class="wait">{ready

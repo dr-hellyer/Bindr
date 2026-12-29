@@ -93,7 +93,7 @@ describe('tracking', () => {
     const [a, b, c, d] = t.tracks;
     a.matches = [{ card: 0, sim: 0.9 }]; b.matches = [{ card: 1, sim: 0.9 }];
     c.matches = [{ card: 3, sim: 0.91 }, { card: 2, sim: 0.9 }]; d.matches = [{ card: 3, sim: 0.95 }, { card: 2, sim: 0.7 }];
-    const s = settle(t.tracks, [7, 7, 7, 8]);
+    const s = settle(t.tracks, [7, 7, 7, 8], new Uint8Array(9));
     expect(s.get(c)![0].card).toBe(2); expect(s.get(d)![0].card).toBe(3);
   });
 });

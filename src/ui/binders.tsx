@@ -106,7 +106,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
       {open && slotAt !== null && (
         <Sheet key={slotAt} title={card?.name ?? open.manual!.name} close={() => setSlotAt(null)}>
           {card ? <><div class="detail"><CardImage card={card} /><dl>
-              <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
+              <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.printed && <><dt>Printed</dt><dd>{card.printed}</dd></>}{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
             <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => put(slotAt, { ...open, variant })} />
             <PriceLinks card={card} variant={open.variant ?? ''} /></>
             : <dl class="solo"><dt>Language</dt><dd>{open.manual!.language}</dd><dt>Set</dt><dd>{open.manual!.set || 'Not given'}</dd><dt>Number</dt><dd>{open.manual!.number || 'Not given'}</dd><dt>Price</dt><dd><PriceTag slot={open} /></dd></dl>}

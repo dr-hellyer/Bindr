@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
-import { byKey, picture, sets, type Card } from '../catalog';
+import { byKey, languageName, languageTag, picture, sets, type Card } from '../catalog';
 import { money, slotPrice } from '../prices';
 import type { Slot } from '../store';
 
@@ -33,7 +33,7 @@ export function PriceTag({ slot }: { slot: Slot | null }) {
   return <span class={`price${p ? '' : ' none'}`}>{p ? money(p) : p === undefined ? '…' : 'No price'}</span>;
 }
 
-export const setName = (c: Card) => sets[c.set].name;
+export const setName = (c: Card) => (c.language === 'english' ? '' : `${languageTag(c.language)} · `) + sets[c.set].name;
 
 /** Normal / holo / reverse holo and any other copy this card was printed as. */
 export function Finishes({ card, value, change }: { card: Card; value: string; change: (id: string) => void }) {
@@ -51,7 +51,7 @@ export function Finishes({ card, value, change }: { card: Card; value: string; c
 /** Places whose prices can't be read by an app without a paid key: open them instead. */
 export function PriceLinks({ card, variant }: { card: Card; variant: string }) {
   const v = card.variants.find((x) => x.id === variant)?.label ?? '';
-  const q = encodeURIComponent(`${card.name} ${card.number} ${setName(card)}${v === 'Normal' || v === 'Holo' ? '' : ` ${v}`}`);
+  const q = encodeURIComponent(`${card.name} ${card.number} ${sets[card.set].name}${card.language === 'english' ? '' : ` ${languageName(card.language).replace(/ \(.*/, '')}`}${v === 'Normal' || v === 'Holo' ? '' : ` ${v}`}`);
   return (
     <div class="links">
       <a target="_blank" rel="noreferrer" href={`https://www.ebay.com/sch/i.html?_nkw=${q}&LH_Sold=1&LH_Complete=1`}>eBay sold</a>
