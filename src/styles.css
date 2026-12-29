@@ -224,3 +224,21 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .who .off { background: none; outline: 1px solid var(--line); outline-offset: -1px; color: var(--soft); text-decoration: line-through; }
 .tot b { font-size: 19px; }
 .tot small { display: block; color: var(--soft); font-size: 14px; margin-top: 4px; }
+.one { display: grid; gap: 10px; pointer-events: auto; background: rgba(20,23,28,.94); border-radius: 16px 16px 0 0; }
+.one-top { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.one-top b { font-size: 20px; line-height: 1.2; }
+.one-top small { display: block; color: var(--soft); font-size: 14px; }
+.one-top .price { font-size: 24px; line-height: 1.1; }
+.one-top em { margin-left: 8px; padding: 1px 6px; border-radius: 4px; background: var(--teal); color: #14171c; font: 600 13px "Barlow Condensed", sans-serif; }
+.one-finish { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -16px; padding: 0 16px; }
+.one-finish button { flex: none; min-height: 38px; padding: 0 12px; border-radius: 8px; background: var(--pocket); font-size: 14.5px; }
+.one-finish .on { outline: 2px solid var(--yellow); outline-offset: -2px; }
+.scan-foot.one .row { flex-wrap: wrap; }
+.scan-foot.one .row .btn { flex: 1 1 auto; }
+.one-done { display: flex; align-items: center; gap: 14px; min-height: 46px; }
+.one-done span { flex: 1; color: var(--teal); }
+.one-more { display: flex; align-items: center; gap: 18px; min-height: 30px; font-size: 14.5px; }
+.one-more .file { margin-left: auto; }
+.scan-foot.one { padding-top: 14px; }
+.one .to { padding-block: 5px; line-height: 1.25; }
+.one .to small { color: inherit; opacity: .75; }

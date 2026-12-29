@@ -1,5 +1,5 @@
 // Works out a binder page's pockets from where the cards are.
-import { centre, type Quad } from './geometry';
+import { area, centre, type Quad } from './geometry';
 
 export interface Grid { rows: number; cols: number; /** per quad, row * cols + col */ cells: number[] }
 
@@ -50,4 +50,23 @@ export const SIZES: [number, number][] = [[1, 1], [2, 2], [3, 3], [4, 3], [3, 4]
 export function snapSize(rows: number, cols: number): { rows: number; cols: number } {
   const fit = SIZES.filter(([c, r]) => c >= cols && r >= rows).sort((a, b) => a[0] * a[1] - b[0] * b[1])[0];
   return fit ? { rows: fit[1], cols: fit[0] } : { rows, cols };
+}
+
+/** A pocket of a 3 x 3 page fills at most 9% of a picture of that page. */
+const CLOSE = 0.12;
+
+/**
+ * Which card is being shown by itself: one that fills a good part of the
+ * picture, with nothing like it beside it. Neighbours running out of the
+ * picture don't count, so leaning in on one pocket of a page works too.
+ * -1 for a page.
+ */
+export function soloCard(quads: Quad[], width: number, height: number): number {
+  const m = 0.01 * Math.max(width, height), sizes = quads.map(area);
+  const whole = quads.map((q) => !q.some(([x, y]) => x < m || y < m || x > width - m || y > height - m));
+  let big = -1;
+  quads.forEach((_, i) => { if (big < 0 || (whole[i] === whole[big] ? sizes[i] > sizes[big] : whole[i])) big = i; });
+  if (big < 0 || sizes[big] < CLOSE * width * height) return -1;
+  const alike = quads.some((_, i) => i !== big && sizes[i] > 0.35 * sizes[big] && (whole[i] || !whole[big]));
+  return alike ? -1 : big;
 }

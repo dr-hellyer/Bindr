@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cropCard, EYE, iou, isPaper, orderCorners, squareToQuad, type Quad } from './geometry';
-import { inferGrid, snapSize } from './grid';
+import { inferGrid, snapSize, soloCard } from './grid';
 import { settle } from './match';
 import { DIM, Tracker } from './tracker';
 import { plan, rescanned, fitPage, resized, samePage, type Binder } from '../store';
@@ -68,6 +68,22 @@ describe('binder page', () => {
     const { page: p, dropped } = fitPage(b, 1, 4, [{ card: 'a' }, null, { card: 'c' }, { card: 'd' }]);
     expect(dropped).toBe(1); expect(p.slots[2]?.card).toBe('c');
     expect(samePage(p, p)).toBe(true); expect(samePage(undefined, p)).toBe(false);
+  });
+});
+
+describe('one card or a page', () => {
+  const box = (x: number, y: number, w: number): Quad => [[x, y], [x + w, y], [x + w, y + w * 1.4], [x, y + w * 1.4]];
+  const solo = (...q: Quad[]) => soloCard(q, 1200, 1600);
+  it('tells them apart', () => {
+    expect(solo(box(200, 200, 800))).toBe(0);
+    expect(solo(box(350, 450, 500))).toBe(0); // held further away
+    expect(solo()).toBe(-1);
+    expect(solo(box(100, 100, 330))).toBe(-1); // one card on a 3 x 3 page
+    expect(solo(box(50, 50, 520), box(620, 50, 520), box(50, 820, 520), box(620, 820, 520))).toBe(-1); // 2 x 2
+    expect(solo(box(100, 100, 600), box(720, 300, 150))).toBe(0); // something small beside it
+  });
+  it('allows leaning in on one pocket, with its neighbours cut off', () => {
+    expect(solo(box(-380, 300, 620), box(290, 300, 620), box(960, 300, 620))).toBe(1);
   });
 });
 
