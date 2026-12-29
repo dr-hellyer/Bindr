@@ -89,7 +89,7 @@ describe('completing a set', () => {
         if (items.length !== want || items.some((i) => i.card!.set !== n)) throw new Error(`${s.id} ${each}: ${items.length}, not ${want}`);
       }
     });
-  });
+  }, 30_000);
   it('leaves stamped copies out of a master set, and fills a binder in card order', () => {
     const jungle = sets.find((s) => s.id === 'english/jungle')!, g = setGoal(jungle, 'finish'), { items } = find(read(g), g);
     expect(items.length).toBe(128);

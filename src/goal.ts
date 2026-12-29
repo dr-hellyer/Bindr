@@ -204,8 +204,9 @@ export function find(r: Reading, goal: Partial<Goal>): Found {
   const inSets = new Set(f.sets), notSets = new Set(x.sets);
   for (const c of cards) {
     if (!r.languages.includes(c.language)) continue;
-    const set = sets[c.set], form = FORM.exec(c.name)?.[1] ?? '';
+    const set = sets[c.set];
     if (inSets.size && !inSets.has(set.id) || notSets.has(set.id)) continue;
+    const form = FORM.exec(c.name)?.[1] ?? '';
     if (f.from && set.date < f.from || f.to && set.date >= f.to || (x.from || x.to) && set.date >= (x.from || '0') && set.date < (x.to || '9')) continue;
     if (f.regions.length && !f.regions.includes(form) || form && x.regions.includes(form) && !x.dex.length) continue;
     if (f.rarities.length && !f.rarities.some((q) => q.test(c.rarity ?? '')) || x.rarities.some((q) => q.test(c.rarity ?? ''))) continue;
