@@ -242,3 +242,8 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .scan-foot.one { padding-top: 14px; }
 .one .to { padding-block: 5px; line-height: 1.25; }
 .one .to small { color: inherit; opacity: .75; }
+.pocket-hint { margin: 12px 0 0; text-align: center; }
+.choose .pocket { min-width: 0; }
+.choose .hole { font-size: 15px; }
+.choose .best .art { outline: 3px solid var(--yellow); outline-offset: -1px; }
+.btn.to:not(.quiet) small { color: inherit; opacity: .75; }

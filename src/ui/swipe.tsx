@@ -33,9 +33,11 @@ export function Swipe({ page, count, go, panel }: { page: number; count: number;
       turn(seen.current + (e.key === 'ArrowRight' ? 1 : -1));
     };
     // turning the phone changes the width: stay on the same page
-    const resize = () => { const el = track.current!; el.scrollTo({ left: seen.current * el.clientWidth, behavior: 'instant' }); };
-    addEventListener('keydown', key); addEventListener('resize', resize);
-    return () => { removeEventListener('keydown', key); removeEventListener('resize', resize); };
+    const resize = () => { const el = track.current; el?.scrollTo({ left: seen.current * el.clientWidth, behavior: 'instant' }); };
+    // also when a sheet holding it opens: until then it has no width
+    const watch = new ResizeObserver(resize); watch.observe(track.current!);
+    addEventListener('keydown', key);
+    return () => { removeEventListener('keydown', key); watch.disconnect(); };
   }, [count]);
 
   useEffect(() => {

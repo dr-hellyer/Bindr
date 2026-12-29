@@ -41,7 +41,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   /** The person said this lone card is a page. */ const [asPage, setAsPage] = useState(false);
   const [added, setAdded] = useState<{ id: number; text: string; go: () => void } | null>(null);
   const streak = useRef(0), oneShot = useRef<Promise<Blob | undefined>>(Promise.resolve(undefined));
-  const [adding, setAdding] = useState<{ slot: Slot; card: Card | null; photo: Promise<Blob | undefined>; id: number } | null>(null);
+  const [adding, setAdding] = useState<{ slot: Slot; card: Card | null; photo: Promise<Blob | undefined>; id: number; start?: string } | null>(null);
   /** The card held down: kept, with its picture, when the camera moves on. */
   const held = useRef<Seen | null>(null), shot = useRef<Promise<Blob | undefined>>(Promise.resolve(undefined));
   const [wrong, setWrong] = useState<Binder | null>(null);
@@ -357,7 +357,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       {single ? <SingleCard {...single} hunted={!!single.card && isWanted(single.card.key, single.slot?.variant, single.card.dex)} target={target}
         added={added?.id === single.c.id ? added : null} again={() => setAdded(null)}
         finish={(variant) => { fix(single.c.id, { variant }); setAdded(null); }} choose={() => setPicking(single.c.id)}
-        put={put} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
+        put={put} pocket={(start) => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id, start })} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
         page={() => setAsPage(true)} next={mode === 'photo' ? <PhotoButton text="Next photo" /> : null} />
       : <div class="scan-foot">
         {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details or to add just that card.</p>}
@@ -398,9 +398,9 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
 }
 
 /** What the scanner shows for one card at a time: everything about it, and one tap to file it. */
-function SingleCard({ c, card, slot, hunted, target, added, again, finish, choose, put, other, page, next }: {
+function SingleCard({ c, card, slot, hunted, target, added, again, finish, choose, put, pocket, other, page, next }: {
   c: Seen; card: Card | null; slot: Slot | null; hunted: boolean; target: Binder | null; added: { text: string; go: () => void } | null; again: () => void;
-  finish: (variant: string) => void; choose: () => void; put: (binder: string) => void; other: () => void; page: () => void; next: ComponentChildren;
+  finish: (variant: string) => void; choose: () => void; put: (binder: string) => void; /** choose the pocket */ pocket: (binder: string) => void; other: () => void; page: () => void; next: ComponentChildren;
 }) {
   const spots = slot ? state.binders.map((b) => ({ b, spot: spotFor(b, card, slot.variant) })) : [];
   const kept = spots.filter((x) => x.spot.why === 'kept'), have = card ? state.binders.reduce((n, b) => n + b.pages.reduce((m, p) => m + p.slots.filter((s) => s?.card === card.key).length, 0), 0) : 0;
@@ -414,7 +414,7 @@ function SingleCard({ c, card, slot, hunted, target, added, again, finish, choos
       {added ? <div class="one-done" role="status"><span>{added.text}</span><button class="text-btn" onClick={added.go}>View</button><button class="text-btn" onClick={again}>Add another</button></div>
         : slot ? <div class="row">
           {kept.map(({ b, spot }) => <button class="btn to" onClick={() => put(b.id)}>Replace placeholder<small>{b.name}, page {spot.page + 1}</small></button>)}
-          {!kept.length && target && <button class="btn" onClick={() => put(target.id)}>Add to {target.name}</button>}
+          {!kept.length && target && <button class="btn" onClick={() => pocket(target.id)}>Add to {target.name}</button>}
           <button class={`btn${kept.length || target ? ' quiet' : ''}`} onClick={other}>{kept.length || target ? 'Other binder' : 'Add to binder'}</button></div>
         : c.looks > 0 && <button class="btn wide" onClick={choose}>Choose the card</button>}
       <div class="one-more">{slot && !added && <button class="text-btn" onClick={choose}>Wrong card?</button>}

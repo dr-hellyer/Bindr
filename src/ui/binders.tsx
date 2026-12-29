@@ -87,42 +87,79 @@ export function WrongSize({ binder, size, close, use, make }: { binder: Binder; 
   );
 }
 
-/** Puts one card where it belongs in a binder (see spotFor). */
-export async function placeCard(id: string, card: Card | null, slot: Slot, photo: Promise<Blob | undefined>): Promise<{ text: string; page: number }> {
+type Spot = { page: number; at: number };
+/** Puts one card in the pocket chosen, or else where it belongs in the binder (see spotFor). */
+export async function placeCard(id: string, card: Card | null, slot: Slot, photo: Promise<Blob | undefined>, to?: Spot): Promise<{ text: string; page: number }> {
   const blob = await photo, own = blob ? crypto.randomUUID() : undefined;
   if (blob) await keepPhotos(new Map([[own!, blob]]));
   let page = 0, text = '';
   update((s) => {
-    const b = s.binders.find((x) => x.id === id)!, spot = spotFor(b, card, slot.variant);
-    if (spot.why === 'new') b.pages.push(emptyPage(b));
+    const b = s.binders.find((x) => x.id === id)!, spot = to ?? spotFor(b, card, slot.variant);
+    while (spot.page >= b.pages.length) b.pages.push(emptyPage(b));
+    const kept = b.pages[spot.page].slots[spot.at]?.missing;
     b.pages[spot.page].slots[spot.at] = { ...slot, ...(own ? { photo: own } : {}) };
     page = spot.page;
     const name = card?.name ?? slot.manual!.name;
-    text = spot.why === 'kept' ? `${name} replaced its placeholder on page ${page + 1} of ${b.name}.` : `Added ${name} to page ${page + 1} of ${b.name}.`;
+    text = kept ? `${name} replaced its placeholder on page ${page + 1} of ${b.name}.` : `Added ${name} to page ${page + 1} of ${b.name}, pocket ${spot.at + 1}.`;
   });
   return { text, page };
 }
 
+/** The binder's pages, to tap the pocket a card goes in. Opens at the one it would get by itself. */
+function PocketPicker({ binder, card, slot, close, put }: { binder: Binder; card: Card | null; slot: Slot; close: () => void; put: (to: Spot) => Promise<void> }) {
+  const [best] = useState(() => spotFor(binder, card, slot.variant));
+  const [page, setPage] = useState(best.page);
+  const busy = useRef(false);
+  const count = binder.pages.length, fresh = emptyPage(binder), name = card?.name ?? slot.manual!.name;
+  const choose = async (to: Spot) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      const there = binder.pages[to.page]?.slots[to.at], old = there?.card ? byKey.get(there.card)?.name : there?.manual?.name;
+      if (there && !there.missing && !(await ask(`This pocket holds ${old ?? 'a card that was not recognised'}. Put ${name} there instead?`, 'Replace it'))) return;
+      await put(to);
+    } finally { busy.current = false; }
+  };
+  return (
+    <Sheet title={`Where does ${name} go?`} close={close}>
+      <button class="btn to wide" onClick={() => choose(best)}>{best.why === 'kept' ? 'Replace its placeholder' : best.why === 'free' ? 'Use the first empty pocket' : 'Start a new page'}
+        <small>{binder.name}, page {best.page + 1}, pocket {best.at + 1}</small></button>
+      <p class="hint pocket-hint">Or tap any pocket. Swipe for other pages.</p>
+      <div class="pager"><label class="jump"><b>{page < count ? `Page ${page + 1}` : 'New page'}</b>{page < count && ` of ${count}`}
+        <select aria-label="Go to page" value={page} onChange={(e) => setPage(+e.currentTarget.value)}>
+          {binder.pages.map((_, n) => <option value={n}>Page {n + 1}</option>)}<option value={count}>New page</option></select></label></div>
+      <Swipe page={page} count={count + 1} go={setPage} panel={(n) => { const dex = dexOf(binder, n); return (
+        <div class="sleeve"><div class="pockets choose" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
+          {(binder.pages[n] ?? fresh).slots.map((s, i) => {
+            const c = byKey.get(s?.card ?? s?.want ?? ''), who = c?.name ?? s?.manual?.name ?? (s?.missing ? nameOf(s.dex ?? dex(i)) : undefined), mine = n === best.page && i === best.at;
+            return <button class={`pocket${s?.missing ? ' kept' : ''}${mine ? ' best' : ''}`} onClick={() => choose({ page: n, at: i })}
+              aria-label={`Pocket ${i + 1}: ${!s ? 'empty' : s.missing ? `kept for ${who ?? 'a card to find'}` : who ?? 'not recognised'}${mine ? ', suggested' : ''}`}>
+              {s ? <CardImage card={c} photo={s.photo} name={who} dim={s.missing} /> : <span class="art hole">{i + 1}</span>}</button>; })}
+        </div></div>); }} />
+    </Sheet>
+  );
+}
+
 /** Puts one scanned card into a binder, whatever else is on the page it was seen on. */
-export function AddTo({ card, slot, photo, close, done }: {
+export function AddTo({ card, slot, photo, start, close, done }: {
+  /** the binder, when it is already chosen */ start?: string;
   card: Card | null; slot: Slot; photo: Promise<Blob | undefined>; close: () => void; done: (text: string, binder: string, page: number) => void;
 }) {
   const [making, setMaking] = useState(false);
-  const busy = useRef(false);
-  const add = async (id: string) => {
-    if (busy.current) return;
-    busy.current = true;
-    const to = await placeCard(id, card, slot, photo);
-    done(to.text, id, to.page);
-  };
-  if (making) return <NewBinder close={() => setMaking(false)} done={add} />;
+  const [into, setInto] = useState(start ?? '');
+  const binder = state.binders.find((b) => b.id === into);
+  if (making) return <NewBinder close={() => setMaking(false)} done={(id) => { setMaking(false); setInto(id); }} />;
+  if (binder) return <PocketPicker key={into} binder={binder} card={card} slot={slot} close={close} put={async (to) => {
+    const at = await placeCard(into, card, slot, photo, to);
+    done(at.text, into, at.page);
+  }} />;
   const list = state.binders.map((b) => ({ b, spot: spotFor(b, card, slot.variant), have: card ? slotsOf(b).filter((s) => s.card === card.key).length : 0 }));
   // a binder keeping a pocket for this card comes first
   list.sort((x, y) => Number(y.spot.why === 'kept') - Number(x.spot.why === 'kept'));
   return (
     <Sheet title={`Add ${card?.name ?? slot.manual!.name}`} close={close}>
       <div class="choices">
-        {list.map(({ b, spot, have }) => <button class="btn quiet to" onClick={() => add(b.id)}><b>{b.name}</b>
+        {list.map(({ b, spot, have }) => <button class="btn quiet to" onClick={() => setInto(b.id)}><b>{b.name}</b>
           <small>{spot.why === 'kept' ? `Replaces its placeholder, page ${spot.page + 1}` : spot.why === 'free' ? `First empty pocket, page ${spot.page + 1}` : 'Starts a new page'}{have > 0 && ` · you have ${have}`}</small></button>)}
         <button class={list.length ? 'btn quiet' : 'btn'} onClick={() => setMaking(true)}>New binder</button>
       </div>
