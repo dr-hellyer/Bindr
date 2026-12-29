@@ -12,7 +12,7 @@ export interface Seen { id: number; quad: Quad; looks: number; matches: Match[];
 export type ToWorker =
   | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean }
   | { type: 'frame'; bitmap: ImageBitmap; still: boolean }
-  | { type: 'cut' }
+  | { type: 'cut'; /** one card's id, or all */ only?: number }
   | { type: 'reset' };
 export type FromWorker =
   | { type: 'loading'; done: number; total: number }
@@ -159,11 +159,11 @@ function upright(v: Float32Array): number {
 
 let last: Tracker | undefined;
 /** Pictures of the cards in the last frame, to keep with a saved page. */
-async function cut() {
+async function cut(only?: number) {
   const g = canvas?.getContext('2d', { willReadFrequently: true }), pictures: [number, Blob][] = [];
   if (g && last) {
     const { width: w, height: h } = canvas!, rgba = g.getImageData(0, 0, w, h).data;
-    const cards = last.tracks.filter((t) => t.missed <= 1).map((t) => [t.id, roll(t.quad, t.turn)] as const);
+    const cards = last.tracks.filter((t) => t.missed <= 1 && (only === undefined || t.id === only)).map((t) => [t.id, roll(t.quad, t.turn)] as const);
     const c = new OffscreenCanvas(270, 377), to = c.getContext('2d')!;
     for (const [id, quad] of cards) {
       to.putImageData(new ImageData(cutCard(rgba, w, h, quad, 270, 377), 270, 377), 0, 0);
@@ -236,7 +236,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   try {
     if (data.type === 'init') await init(data);
     else if (data.type === 'reset') live = new Tracker();
-    else if (data.type === 'cut') await cut();
+    else if (data.type === 'cut') await cut(data.only);
     else await frame(data.bitmap, data.still);
   } catch (e) {
     post({ type: 'failed', message: e instanceof Error ? e.message : String(e) });

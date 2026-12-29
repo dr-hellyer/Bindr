@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 export interface Manual { name: string; language: string; set: string; number: string; price: number | null; currency: string }
 /** With only a photo: a card that was seen but not recognised. */
-export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string; /** holds a placeholder: a card still to find */ missing?: true }
+export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string; /** holds a placeholder: a card still to find */ missing?: true; /** which card it is kept for, if chosen */ want?: string }
 export interface Page { slots: (Slot | null)[] }
 export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[] }
 export type Source = 'tcgplayer' | 'cardmarket';
@@ -49,7 +49,7 @@ export function useStore(): State {
 
 /** Languages to load cards for: those being scanned, and any already in a binder. */
 export function languagesInUse(s: State): string[] {
-  const held = s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((x) => (x?.card ? [x.card.split('/')[0]] : []));
+  const held = s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((x) => { const k = x?.card ?? x?.want; return k ? [k.split('/')[0]] : []; });
   return [...new Set([...s.languages, ...held])];
 }
 
@@ -83,10 +83,26 @@ export function resized(b: Binder, rows: number, cols: number): { binder: Binder
 
 export const photosUsed = (s: State) => new Set(s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots.flatMap((x) => (x?.photo ? [x.photo] : [])))));
 
+/** A new scan of a page, without forgetting which cards its pockets are kept for. */
+export const rescanned = (old: Page, now: Page): Page =>
+  ({ slots: now.slots.map((s, i) => { const o = old.slots[i]; return o?.want && (!s || s.missing) ? o : s; }) });
+
+/** Keeps pockets for cards still to find: from this one on, in order, passing over any in use. Returns the last page used. */
+export function plan(b: Binder, page: number, at: number, keys: string[]): number {
+  for (const want of keys) {
+    while (page < b.pages.length && b.pages[page].slots[at] !== null) if (++at >= b.rows * b.cols) { at = 0; page++; }
+    if (page >= b.pages.length) { page = b.pages.length; at = 0; b.pages.push(emptyPage(b)); }
+    b.pages[page].slots[at] = { missing: true, want };
+  }
+  return Math.min(page, b.pages.length - 1);
+}
+
 /** The same page scanned twice in a row, or again after a fix or after a placeholder was replaced. */
 export function samePage(a: Page | undefined, b: Page): boolean {
   if (!a) return false;
-  const filled = b.slots.filter((s, i) => s?.card && !a.slots[i]?.missing).length;
-  const same = b.slots.filter((s, i) => s?.card && a.slots[i]?.card === s.card).length;
+  // a pocket kept for a card counts too, once it has been chosen which card
+  const was = (i: number) => a.slots[i]?.card ?? a.slots[i]?.want;
+  const filled = b.slots.filter((s, i) => s?.card && (was(i) || !a.slots[i]?.missing)).length;
+  const same = b.slots.filter((s, i) => s?.card && was(i) === s.card).length;
   return filled > 0 && same / filled >= 0.7;
 }

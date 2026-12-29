@@ -189,3 +189,15 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .text-btn.danger { color: var(--red); margin-left: 16px; }
 .need { font: 600 14px/1.15 "Barlow Condensed", sans-serif; color: var(--soft); }
 .to-find { font: 500 15px "Barlow Condensed", sans-serif; }
+.need .price { display: block; font-size: 14px; color: var(--soft); }
+.either { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 9px; background: var(--ground); }
+.either button { min-height: 40px; border-radius: 7px; text-align: center; color: var(--soft); font-weight: 600; }
+.either button.on { background: var(--pocket); color: var(--ink); }
+.chosen .art { outline: 3px solid var(--yellow); outline-offset: -1px; }
+.sheet-foot { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 8px; margin: 14px -16px 0; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--sleeve); }
+.sheet-foot .btn:last-child { flex: 1; }
+.btn.to { flex-direction: column; align-items: flex-start; text-align: left; }
+.btn.to small { font-weight: 400; color: var(--soft); }
+.btn.gap { margin-bottom: 10px; }
+.need small { display: block; color: var(--soft); }
+.kept .art { background: none; outline: 1.5px dashed var(--soft); outline-offset: -1px; }

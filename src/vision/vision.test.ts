@@ -3,8 +3,8 @@ import { cropCard, EYE, iou, isPaper, orderCorners, squareToQuad, type Quad } fr
 import { inferGrid, snapSize } from './grid';
 import { settle } from './match';
 import { DIM, Tracker } from './tracker';
-import { fitPage, resized, samePage, type Binder } from '../store';
-import { inOrder } from '../order';
+import { plan, rescanned, fitPage, resized, samePage, type Binder } from '../store';
+import { inOrder, spotFor } from '../order';
 import { variantLabel } from '../catalog';
 
 const box = (x: number, y: number, w = 63, h = 88): Quad => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
@@ -93,6 +93,30 @@ describe('placeholders', () => {
     const was = { slots: [{ card: 'a' }, { missing: true as const }, { missing: true as const }] };
     expect(samePage(was, { slots: [{ card: 'a' }, { card: 'b' }, { missing: true }] })).toBe(true);
     expect(samePage(was, { slots: [{ card: 'c' }, { card: 'b' }, { missing: true }] })).toBe(false);
+  });
+});
+
+describe('cards still to find', () => {
+  const binder = (...pages: Binder['pages']): Binder => ({ id: 'b', name: 'b', rows: 1, cols: 3, pages });
+  it('keeps pockets in order, passing over cards and adding pages', () => {
+    const b = binder({ slots: [null, { card: 'x' }, null] });
+    expect(plan(b, 0, 0, ['p', 'q', 'r'])).toBe(1);
+    expect(b.pages.map((p) => p.slots.map((s) => s?.card ?? s?.want))).toEqual([['p', 'x', 'q'], ['r', undefined, undefined]]);
+    plan(b, 0, 0, ['z']); expect(b.pages[0].slots[0]?.want).toBe('p'); expect(b.pages[1].slots[1]?.want).toBe('z'); // nothing is overwritten
+    const full = binder({ slots: [{ card: 'x' }, { card: 'y' }, { card: 'z' }] });
+    plan(full, 0, 0, ['p']); expect(full.pages[1].slots[0]?.want).toBe('p');
+  });
+  it('puts a bought card in the pocket kept for it, else the first empty one', () => {
+    const b = binder({ slots: [{ card: 'x' }, null, { missing: true, want: 'p' }] }), card = (key: string) => ({ key, dex: [] }) as any;
+    expect(spotFor(b, card('p'))).toEqual({ page: 0, at: 2, why: 'kept' });
+    expect(spotFor(b, card('q'))).toEqual({ page: 0, at: 1, why: 'free' });
+    expect(spotFor(binder(), card('q'))).toEqual({ page: 0, at: 0, why: 'new' });
+  });
+  it('recognises a planned page when scanned, and keeps the rest of the plan', () => {
+    const old = { slots: [{ missing: true as const, want: 'p' }, { missing: true as const, want: 'q' }, null] }, now = { slots: [{ card: 'p' }, null, null] };
+    expect(samePage(old, now)).toBe(true);
+    expect(rescanned(old, now).slots).toEqual([{ card: 'p' }, { missing: true, want: 'q' }, null]);
+    expect(samePage(old, { slots: [{ card: 'z' }, null, null] })).toBe(false);
   });
 });
 

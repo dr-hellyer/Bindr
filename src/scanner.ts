@@ -28,7 +28,7 @@ class Scanner {
         if (data.done >= data.total) this.watch();
       } else if (data.type === 'ready') { clearTimeout(this.watchdog); this.set({ state: 'ready', device: data.device }); }
       else if (data.type === 'seen') { this.pace = data.ms; this.waiting.shift()?.done(data); }
-      else if (data.type === 'cuts') { this.cutting?.(new Map(data.pictures)); this.cutting = undefined; }
+      else if (data.type === 'cuts') this.cutting.shift()?.(new Map(data.pictures));
       else this.fail(data.message);
     };
     this.worker.onerror = (e) => this.fail(e.message || 'The scanner stopped.');
@@ -44,9 +44,9 @@ class Scanner {
   }
 
   /** Stops it, so the next scan starts with the languages now chosen. */
-  stop() { clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.waiting = []; this.set({ state: 'idle' }); }
+  stop() { this.cutting = []; clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.waiting = []; this.set({ state: 'idle' }); }
 
-  retry() { clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.start(); }
+  retry() { this.cutting = []; clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.start(); }
   reset() { this.send({ type: 'reset' }); }
 
   scan(bitmap: ImageBitmap, still: boolean): Promise<SeenMessage> {
@@ -56,11 +56,11 @@ class Scanner {
     });
   }
 
-  private cutting?: (m: Map<number, Blob>) => void;
+  private cutting: ((m: Map<number, Blob>) => void)[] = [];
   /** Pictures of the cards last seen, by their id. Never holds up a save for long. */
-  cut(): Promise<Map<number, Blob>> {
+  cut(only?: number): Promise<Map<number, Blob>> {
     if (!this.worker) return Promise.resolve(new Map());
-    return new Promise((done) => { this.cutting = done; setTimeout(() => done(new Map()), 5000); this.send({ type: 'cut' }); });
+    return new Promise((done) => { this.cutting.push(done); setTimeout(() => done(new Map()), 5000); this.send({ type: 'cut', only }); });
   }
 
   private fail(message: string) {

@@ -1,6 +1,7 @@
 // Many people file cards in Pokédex order. When the cards on a page show that,
 // the pockets between them can be named too.
 import { byKey } from './catalog';
+import type { Card } from './catalog';
 import type { Binder, Slot } from './store';
 
 /** What to add to a pocket's place to get its Pokédex number, if the cards agree on it. */
@@ -20,4 +21,17 @@ export function dexOf(b: Binder, page: number): (at: number) => number | null {
   if (here !== null) return (at) => at + here;
   const size = b.rows * b.cols, all = inOrder(b.pages.flatMap((p, n) => cardsIn(p.slots, n * size)));
   return (at) => (all === null ? null : at + page * size + all);
+}
+
+/** Where one new card belongs: the pocket kept for it, one kept for that Pokémon, the first empty one, or a new page. */
+export function spotFor(b: Binder, card: Card | null): { page: number; at: number; why: 'kept' | 'free' | 'new' } {
+  const find = (ok: (s: Slot | null, page: number, at: number) => boolean) => {
+    for (const [page, p] of b.pages.entries()) { const at = p.slots.findIndex((s, i) => ok(s, page, i)); if (at >= 0) return { page, at }; }
+  };
+  const dex = b.pages.map((_, n) => dexOf(b, n));
+  const kept = card && (find((s) => s?.want === card.key)
+    ?? find((s, page, at) => !!s?.missing && !s.want && !!card.dex?.includes(dex[page](at) ?? -1)));
+  if (kept) return { ...kept, why: 'kept' };
+  const free = find((s) => !s);
+  return free ? { ...free, why: 'free' } : { page: b.pages.length, at: 0, why: 'new' };
 }

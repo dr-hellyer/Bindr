@@ -5,11 +5,11 @@ import { inOrder } from '../order';
 import { keepPhotos } from '../photos';
 import { file, PAGE } from '../site';
 import { scanner } from '../scanner';
-import { fitPage, samePage, state, update, type Binder, type Slot } from '../store';
+import { fitPage, rescanned, samePage, state, update, type Binder, type Slot } from '../store';
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
 import { inferGrid, snapSize } from '../vision/grid';
 import type { Seen } from '../vision/worker';
-import { NewBinder, WrongSize } from './binders';
+import { AddTo, NewBinder, WrongSize } from './binders';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { Picker } from './picker';
 
@@ -34,6 +34,9 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   const [fixes, setFixes] = useState<Map<number, Fix>>(new Map());
   const [open, setOpen] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
+  const [adding, setAdding] = useState<{ slot: Slot; card: Card | null } | null>(null);
+  /** The card held down: kept, with its picture, when the camera moves on. */
+  const held = useRef<Seen | null>(null), shot = useRef<Promise<Blob | undefined>>(Promise.resolve(undefined));
   const [wrong, setWrong] = useState<Binder | null>(null);
   const saving = useRef(false);
   const [making, setMaking] = useState(false);
@@ -170,10 +173,15 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     const put = place(view, box.width, box.height);
     return items.find(({ c }) => contains(c.quad.map(([x, y]) => put(x, y)) as Quad, [e.clientX - box.left, e.clientY - box.top]));
   };
+  const look = (c: Seen) => {
+    held.current = c;
+    shot.current = sample ? Promise.resolve(undefined) : scanner.cut(c.id).then((m) => m.get(c.id));
+    setOpen(c.id);
+  };
   const down = (e: PointerEvent) => {
     const it = hit(e); if (!it) return;
     const p = { id: it.c.id, held: false, timer: 0 };
-    p.timer = setTimeout(() => { p.held = true; setOpen(it.c.id); }, 420) as unknown as number;
+    p.timer = setTimeout(() => { p.held = true; navigator.vibrate?.(15); look(it.c); }, 420) as unknown as number;
     press.current = p;
   };
   const up = (e: PointerEvent) => {
@@ -183,7 +191,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     if (p.held || !it || it.c.id !== p.id) return;
     if (!it.c.looks) return;
     if (!it.slot || it.slot.missing) setPicking(it.c.id);
-    else if (!it.card) setOpen(it.c.id);
+    else if (!it.card) look(it.c);
     else {
       const at = it.card.variants.findIndex((v) => v.id === it.slot!.variant);
       const next = it.card.variants[(at + 1) % it.card.variants.length];
@@ -230,7 +238,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
           const again = draft.pages.findLastIndex((p) => samePage(p, page));
           const blank = draft.pages.findIndex((p) => p.slots.every((x) => !x));
           at = again >= 0 ? again : blank >= 0 ? blank : draft.pages.length;
-          draft.pages[at] = page;
+          draft.pages[at] = again >= 0 ? rescanned(draft.pages[at], page) : page;
           said.push(`page ${at + 1}${again >= 0 ? ' again' : ''}`);
         }
         s.target = binderId;
@@ -286,7 +294,8 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     </main>
   );
 
-  const openItem = items.find((i) => i.c.id === open), pickItem = items.find((i) => i.c.id === picking);
+  const kept = open !== null && held.current?.id === open ? held.current : null;
+  const openItem = items.find((i) => i.c.id === open) ?? (kept && { c: kept, slot: slotFor(kept), card: cardFor(kept) }), pickItem = items.find((i) => i.c.id === picking);
   return (
     <main class="scan">
       {mode === 'live' ? <video ref={video} playsInline muted /> : <canvas ref={still} class="still" />}
@@ -304,7 +313,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       {!sample && status.state === 'failed' && <div class="load" role="alert"><p>The scanner did not start.</p><small>{status.message}</small><button class="btn" onClick={() => scanner.retry()}>Try again</button></div>}
       {toast && <div class="toast" role="status"><span>{toast.text}</span>{toast.go && <button class="text-btn" onClick={toast.go}>View</button>}</div>}
       <div class="scan-foot">
-        {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details.</p>}
+        {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details or to add just that card.</p>}
         <div class="row">
           <select aria-label="Save to" value={target?.id ?? ''} onChange={(e) => { const v = e.currentTarget.value; if (v === 'new') { setMaking(true); e.currentTarget.value = target?.id ?? ''; } else update((s) => { s.target = v || null; }); }}>
             {!target && <option value="">No binder yet</option>}
@@ -317,13 +326,15 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       </div>
       {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((known.length || blanks) && b) trySave(b); }} />}
-      {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? 'Not recognised'} close={() => setOpen(null)}>
+      {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} close={() => setOpen(null)}>
         {openItem.card && <>
           <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
           <Finishes card={openItem.card} value={openItem.slot!.variant!} change={(variant) => fix(openItem.c.id, { variant })} />
           <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}
-        <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>Wrong card? Choose another</button>
+        {openItem.slot && !openItem.slot.missing && <button class="btn wide" onClick={() => { setAdding({ slot: openItem.slot!, card: openItem.card }); setOpen(null); }}>Add to binder</button>}
+        <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>{openItem.slot && !openItem.slot.missing ? 'Wrong card? Choose another' : 'Choose a card'}</button>
       </Sheet>}
+      {adding && <AddTo {...adding} photo={shot.current} close={() => setAdding(null)} done={(text, binder, page) => { setAdding(null); navigator.vibrate?.(30); setToast({ text, go: () => openPage(binder, page) }); }} />}
       {pickItem && <Picker dex={needs[items.indexOf(pickItem)]} suggestions={pickItem.c.matches.map((m) => cards[m.card])} close={() => setPicking(null)}
         pick={(slot) => { fix(pickItem.c.id, { slot, variant: slot.variant }); setPicking(null); }} />}
     </main>
