@@ -4,12 +4,12 @@ import { state, type Slot } from '../store';
 import { CardImage, setName, Sheet } from './bits';
 
 /** Choose any card, or type one in by hand. */
-export function Picker({ close, pick, suggestions = [], start = '', remove }: {
-  close: () => void; pick: (slot: Slot) => void; suggestions?: Card[]; start?: string; remove?: () => void;
+export function Picker({ close, pick, suggestions = [], start = '', remove, dex: only = null }: {
+  close: () => void; pick: (slot: Slot) => void; suggestions?: Card[]; start?: string; remove?: () => void; /** show this Pokémon's cards first */ dex?: number | null;
 }) {
   const [text, setText] = useState(start);
   const [set, setSet] = useState<number | null>(null);
-  const [dex, setDex] = useState<number | null>(null);
+  const [dex, setDex] = useState<number | null>(only);
   const [language, setLanguage] = useState('');
   const [show, setShow] = useState(60);
   const [byHand, setByHand] = useState(false);

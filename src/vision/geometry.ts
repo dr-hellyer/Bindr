@@ -97,6 +97,23 @@ export function cutCard(rgba: Uint8ClampedArray, w: number, h: number, quad: Qua
   return out;
 }
 
+/**
+ * Is this a printed stand-in (a silhouette or a name on white paper) and not a
+ * card? Measured against the paper's own colour, so warm light doesn't matter,
+ * it has next to no colour and is mostly bare paper. In 1,697 reference
+ * pictures the few real cards this colourless were at most 0.56 bare.
+ */
+export function isPaper(rgba: Uint8ClampedArray, w: number, h: number, quad: Quad): boolean {
+  const W = 32, H = 45, small = cutCard(rgba, w, h, quad, W, H), px: number[][] = [];
+  for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) { const o = (y * W + x) * 4; px.push([small[o], small[o + 1], small[o + 2]]); }
+  const light = (p: number[]) => p[0] + p[1] + p[2];
+  const bright = [...px].sort((a, b) => light(b) - light(a)).slice(0, Math.ceil(px.length * 0.3));
+  const paper = [0, 1, 2].map((k) => Math.max(1, bright.map((p) => p[k]).sort((a, b) => a - b)[bright.length >> 1]));
+  const rel = px.map((p) => p.map((v, k) => v / paper[k]));
+  const colour = rel.map((p) => Math.max(...p) - Math.min(...p)).sort((a, b) => a - b)[Math.floor(rel.length * 0.9)];
+  return colour < 0.1 && rel.filter((p) => light(p) / 3 > 0.85).length / rel.length > 0.58;
+}
+
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 export const EYE = 224;
 

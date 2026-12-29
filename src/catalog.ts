@@ -12,6 +12,7 @@ export interface Species { dex: number; name: string; gen: number }
 export let cards: Card[] = [];
 export let sets: CardSet[] = [];
 export let species: Species[] = [];
+export const nameOf = (dex: number | null): string | undefined => species.find((s) => s.dex === dex)?.name;
 export const byKey = new Map<string, Card>();
 export const byDex = new Map<number, Card[]>();
 let hay: string[] = [];

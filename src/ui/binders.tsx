@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
-import { byKey } from '../catalog';
+import { byKey, nameOf } from '../catalog';
+import { dexOf } from '../order';
 import { slotPrice, total } from '../prices';
 import { addBinder, emptyPage, resized, state, update, type Binder, type Slot } from '../store';
 import { SIZES } from '../vision/grid';
@@ -9,8 +10,8 @@ import { ask } from './ask';
 import { Picker } from './picker';
 
 type Open = { binder: string; page: number } | null;
-const slotsOf = (b: Binder) => b.pages.flatMap((p) => p.slots).filter((s): s is Slot => !!s);
-const worth = (slots: (Slot | null)[]) => total(slots.filter(Boolean).map((s) => slotPrice(s, (k) => byKey.get(k))));
+const slotsOf = (b: Binder) => b.pages.flatMap((p) => p.slots).filter((s): s is Slot => !!s && !s.missing);
+const worth = (slots: (Slot | null)[]) => total(slots.filter((s) => s && !s.missing).map((s) => slotPrice(s, (k) => byKey.get(k))));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 type Size = { rows: number; cols: number };
@@ -132,6 +133,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
       setMoving(null);
     } else if (slots[i]?.card || slots[i]?.manual) setSlotAt(i); else setPicking(i);
   };
+  const missing = binder.pages.map((p) => p.slots.filter((s) => s?.missing).length);
   const open = slotAt === null ? null : slots[slotAt];
   const card = open?.card ? byKey.get(open.card) : undefined;
   return (
@@ -143,19 +145,20 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
           <select aria-label="Go to page" value={page} onChange={(e) => go(+e.currentTarget.value)}>
             {binder.pages.map((_, n) => <option value={n}>Page {n + 1}</option>)}</select></label> : <b>New page</b>}
         {onPage && <em>{worth(slots).text}</em>}
+        {onPage && missing[page] > 0 && <span class="to-find">{missing[page]} to find</span>}
       </div>
       {count > 0 && count <= 15 && <div class="dots" aria-hidden="true">{binder.pages.map((_, n) => <i class={n === page ? 'on' : ''} />)}<i class={`plus${onPage ? '' : ' on'}`}>+</i></div>}
       {moving && <p class="moving">Tap the pocket to move it to, on this page or another. <button class="text-btn" onClick={() => setMoving(null)}>Cancel</button></p>}
-      <Swipe page={page} count={count + 1} go={go} panel={(n) => n === count
+      <Swipe page={page} count={count + 1} go={go} panel={(n) => { const dex = dexOf(binder, n); return n === count
         ? <button class="sleeve add-page" onClick={() => edit((b) => { b.pages.push(emptyPage(b)); })}><span>+</span>Add a page</button>
         : <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
           {binder.pages[n].slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
             <button class={`pocket${moving?.page === n && moving.at === i ? ' held' : ''}`} onClick={() => tap(i)}
-              aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
-              {s ? <CardImage card={c} photo={s.photo} name={s.manual?.name} /> : <span class="art hole">+</span>}
-              {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
+              aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s?.missing ? `Still to find${nameOf(dex(i)) ? `: ${nameOf(dex(i))}` : ''}` : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
+              {s ? <CardImage card={c} photo={s.photo} name={s.manual?.name} dim={s.missing} /> : <span class="art hole">+</span>}
+              {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : s.missing ? <span class="need">Need {nameOf(dex(i)) ?? 'this card'}</span> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
             </button>); })}
-        </div></div>} />
+        </div></div>; }} />
       {open && slotAt !== null && (
         <Sheet key={slotAt} title={card?.name ?? open.manual!.name} close={() => setSlotAt(null)}>
           {card ? <><div class="detail"><CardImage card={card} photo={open.photo} /><dl>
@@ -169,7 +172,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
             <button class="btn quiet danger" onClick={() => { put(slotAt, null); setSlotAt(null); }}>Remove</button>
           </div>
         </Sheet>)}
-      {picking !== null && <Picker close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}
+      {picking !== null && <Picker dex={slots[picking]?.missing && nameOf(dexOf(binder, page)(picking)) ? dexOf(binder, page)(picking) : null} close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.missing ? undefined : slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}
         remove={slots[picking] && !slots[picking]!.card && !slots[picking]!.manual ? () => { put(picking, null); setPicking(null); } : undefined} />}
       {editing && <Sheet title="Edit binder" close={() => setEditing(false)}>
         <form class="form" onSubmit={(e) => { e.preventDefault(); const n = String(new FormData(e.currentTarget).get('name')).trim(); if (n) edit((b) => { b.name = n; }); setEditing(false); }}>

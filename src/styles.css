@@ -187,3 +187,5 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .choices .btn { height: auto; padding-block: 10px; }
 .resize { margin: 18px 0; }
 .text-btn.danger { color: var(--red); margin-left: 16px; }
+.need { font: 600 14px/1.15 "Barlow Condensed", sans-serif; color: var(--soft); }
+.to-find { font: 500 15px "Barlow Condensed", sans-serif; }

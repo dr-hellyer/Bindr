@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 
 export interface Manual { name: string; language: string; set: string; number: string; price: number | null; currency: string }
 /** With only a photo: a card that was seen but not recognised. */
-export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string }
+export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string; /** holds a placeholder: a card still to find */ missing?: true }
 export interface Page { slots: (Slot | null)[] }
 export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[] }
 export type Source = 'tcgplayer' | 'cardmarket';
@@ -83,10 +83,10 @@ export function resized(b: Binder, rows: number, cols: number): { binder: Binder
 
 export const photosUsed = (s: State) => new Set(s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots.flatMap((x) => (x?.photo ? [x.photo] : [])))));
 
-/** The same page scanned twice in a row (or a rescan after a fix). */
+/** The same page scanned twice in a row, or again after a fix or after a placeholder was replaced. */
 export function samePage(a: Page | undefined, b: Page): boolean {
   if (!a) return false;
-  const filled = b.slots.filter((s) => s?.card).length;
+  const filled = b.slots.filter((s, i) => s?.card && !a.slots[i]?.missing).length;
   const same = b.slots.filter((s, i) => s?.card && a.slots[i]?.card === s.card).length;
   return filled > 0 && same / filled >= 0.7;
 }

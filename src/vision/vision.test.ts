@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cropCard, EYE, iou, orderCorners, squareToQuad, type Quad } from './geometry';
+import { cropCard, EYE, iou, isPaper, orderCorners, squareToQuad, type Quad } from './geometry';
 import { inferGrid, snapSize } from './grid';
 import { settle } from './match';
 import { DIM, Tracker } from './tracker';
 import { fitPage, resized, samePage, type Binder } from '../store';
+import { inOrder } from '../order';
 import { variantLabel } from '../catalog';
 
 const box = (x: number, y: number, w = 63, h = 88): Quad => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
@@ -67,6 +68,31 @@ describe('binder page', () => {
     const { page: p, dropped } = fitPage(b, 1, 4, [{ card: 'a' }, null, { card: 'c' }, { card: 'd' }]);
     expect(dropped).toBe(1); expect(p.slots[2]?.card).toBe('c');
     expect(samePage(p, p)).toBe(true); expect(samePage(undefined, p)).toBe(false);
+  });
+});
+
+describe('placeholders', () => {
+  /** A 64 x 90 picture under warm light. */
+  const paint = (f: (x: number, y: number) => number[]) => {
+    const px = new Uint8ClampedArray(64 * 90 * 4);
+    for (let y = 0; y < 90; y++) for (let x = 0; x < 64; x++) px.set([...f(x, y).map((v, k) => v * [0.8, 0.72, 0.7][k]), 255], (y * 64 + x) * 4);
+    return isPaper(px, 64, 90, [[0, 0], [64, 0], [64, 90], [0, 90]]);
+  };
+  const inside = (x: number, y: number) => Math.hypot(x - 32, y - 45) < 20;
+  it('knows a silhouette on paper from a card', () => {
+    expect(paint((x, y) => (inside(x, y) ? [140, 140, 140] : [250, 250, 250]))).toBe(true);
+    expect(paint((x, y) => (inside(x, y) ? [220, 90, 60] : [250, 250, 250]))).toBe(false); // colour art
+    expect(paint((_, y) => (y > 40 ? [130, 130, 130] : [250, 250, 250]))).toBe(false); // a grey Steel card
+  });
+  it('names pockets only when the cards are in Pokédex order', () => {
+    expect(inOrder([{ at: 0, dex: [1] }, { at: 3, dex: [4] }, { at: 6, dex: [7] }])).toBe(1);
+    expect(inOrder([{ at: 0, dex: [1] }, { at: 3, dex: [4] }])).toBe(null);
+    expect(inOrder([{ at: 0, dex: [25] }, { at: 1, dex: [4] }, { at: 2, dex: [90] }, { at: 3, dex: [7] }])).toBe(null);
+  });
+  it('knows a page again after a placeholder became a card', () => {
+    const was = { slots: [{ card: 'a' }, { missing: true as const }, { missing: true as const }] };
+    expect(samePage(was, { slots: [{ card: 'a' }, { card: 'b' }, { missing: true }] })).toBe(true);
+    expect(samePage(was, { slots: [{ card: 'c' }, { card: 'b' }, { missing: true }] })).toBe(false);
   });
 });
 

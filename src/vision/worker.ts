@@ -4,11 +4,11 @@ import * as ort from 'onnxruntime-web/webgpu';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import glueUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 import { decode, dropCutOff } from './detect';
-import { cropCard, cutCard, EYE, heightOf, roll, widthOf, type Quad } from './geometry';
+import { cropCard, cutCard, EYE, heightOf, isPaper, roll, widthOf, type Quad } from './geometry';
 import { Index, settle } from './match';
 import { DIM, Tracker, type Match } from './tracker';
 
-export interface Seen { id: number; quad: Quad; looks: number; matches: Match[] }
+export interface Seen { id: number; quad: Quad; looks: number; matches: Match[]; /** a printed stand-in, not a card */ blank?: boolean }
 export type ToWorker =
   | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean }
   | { type: 'frame'; bitmap: ImageBitmap; still: boolean }
@@ -214,6 +214,9 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
   due.forEach((t, i) => {
     tracker.look(t, prints[i]);
     t.matches = index.search(t.sum);
+    // a real card this pale would still match its own picture closely
+    t.blank = (t.matches[0]?.sim ?? 0) < 0.85 && isPaper(rgba, w, h, t.quad);
+    if (t.blank) t.matches = [];
   });
   if (!still && due.length) {
     const each = (performance.now() - t1) / due.length;
@@ -225,7 +228,7 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
   const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf);
   post({
     type: 'seen', width: w, height: h, ms: performance.now() - t0,
-    cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.looks, matches: settled.get(t) ?? [] })),
+    cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.looks, matches: settled.get(t) ?? [], blank: t.blank && !t.doubt })),
   });
 }
 

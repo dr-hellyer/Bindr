@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { byKey, cards, LANGUAGES, languageTag, sets, type Card } from '../catalog';
+import { byKey, cards, nameOf, LANGUAGES, languageTag, sets, type Card } from '../catalog';
 import { money, priceOf, slotPrice, total } from '../prices';
+import { inOrder } from '../order';
 import { keepPhotos } from '../photos';
 import { file, PAGE } from '../site';
 import { scanner } from '../scanner';
@@ -104,6 +105,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   const slotFor = (c: Seen): Slot | null => {
     const fix = fixes.get(c.id);
     if (fix?.slot) return { ...fix.slot, ...(fix.variant ? { variant: fix.variant } : {}) };
+    if (c.blank) return { missing: true };
     const m = c.matches[0];
     if (!m || m.sim < SURE) return null;
     const card = cards[m.card];
@@ -118,13 +120,21 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   const fix = (id: number, f: Fix) => setFixes((m) => new Map(m).set(id, { ...m.get(id), ...f }));
 
   const items = view.cards.map((c) => ({ c, slot: slotFor(c), card: cardFor(c) }));
-  const known = items.filter((i) => i.slot);
+  const known = items.filter((i) => i.slot && !i.slot.missing), blanks = items.filter((i) => i.slot?.missing).length;
   const sum = total(known.map((i) => slotPrice(i.slot, (k) => byKey.get(k))));
   const grid = useMemo(() => inferGrid(view.cards.map((c) => c.quad)), [view]);
+  // pockets counted page by page: an open spread is two pages side by side
+  const pocketNo = (cell: number) => {
+    const spread = grid.cols >= 6 && grid.cols % 2 === 0, half = spread ? grid.cols / 2 : grid.cols;
+    const r = Math.floor(cell / grid.cols), c = cell % grid.cols;
+    return Math.floor(c / half) * grid.rows * half + r * half + (c % half);
+  };
+  const shift = inOrder(items.flatMap((it, i) => (it.card ? [{ at: pocketNo(grid.cells[i]), dex: it.card.dex }] : [])));
+  const needs = items.map((it, i) => (it.slot?.missing && shift !== null && nameOf(pocketNo(grid.cells[i]) + shift) ? pocketNo(grid.cells[i]) + shift : null));
   const target = state.binders.find((b) => b.id === state.target) ?? null;
 
   // the overlay: drawn every frame, easing between answers so outlines glide
-  const latest = useRef({ items, view }); latest.current = { items, view };
+  const latest = useRef({ items, needs, view }); latest.current = { items, needs, view };
   useEffect(() => {
     if (mode === 'off') return;
     const eased = new Map<number, number[]>();
@@ -132,7 +142,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const cv = canvas.current; if (!cv) return;
-      const { items, view } = latest.current;
+      const { items, needs, view } = latest.current;
       const r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
       if (cv.width !== Math.round(W * r)) cv.width = Math.round(W * r);
       if (cv.height !== Math.round(H * r)) cv.height = Math.round(H * r);
@@ -141,12 +151,12 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       const put = place(view, W, H);
       const ids = new Set(items.map((i) => i.c.id));
       for (const id of eased.keys()) if (!ids.has(id)) eased.delete(id);
-      for (const { c, slot, card } of items) {
+      for (const [n, { c, slot, card }] of items.entries()) {
         const goal = c.quad.flat(), now = eased.get(c.id) ?? goal;
         const next = now.map((v, i) => v + (goal[i] - v) * 0.35);
         eased.set(c.id, next);
         const q = [0, 2, 4, 6].map((i) => put(next[i], next[i + 1])) as Quad;
-        label(g, q, slot, card, c.looks > 0);
+        label(g, q, slot, card, c.looks > 0, nameOf(needs[n]));
       }
     };
     draw();
@@ -172,7 +182,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
     const it = hit(e);
     if (p.held || !it || it.c.id !== p.id) return;
     if (!it.c.looks) return;
-    if (!it.slot) setPicking(it.c.id);
+    if (!it.slot || it.slot.missing) setPicking(it.c.id);
     else if (!it.card) setOpen(it.c.id);
     else {
       const at = it.card.variants.findIndex((v) => v.id === it.slot!.variant);
@@ -197,7 +207,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       const photos = new Map<string, Blob>();
       const slots = seen.map(({ c, slot }): Slot | null => {
         const cut = cuts.get(c.id);
-        if (!cut || !c.looks) return slot;
+        if (!cut || !c.looks || (c.blank && !slot?.missing)) return slot;
         const photo = crypto.randomUUID();
         photos.set(photo, cut);
         return { ...slot, photo };
@@ -283,8 +293,8 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       <canvas ref={canvas} class="overlay" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { clearTimeout(press.current?.timer); press.current = null; }} onContextMenu={(e) => e.preventDefault()} />
       <div class="scan-top">
         <button class="round" aria-label="Stop scanning" onClick={() => { setMode('off'); setView(NOTHING); }}>✕</button>
-        <div class="sum" aria-live="off"><b>{known.length ? sum.text : 'Looking…'}</b>
-          <small>{view.cards.length ? `${known.length} of ${view.cards.length} cards${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Fit the whole page in view'}</small></div>
+        <div class="sum" aria-live="off"><b>{known.length || blanks ? sum.text : 'Looking…'}</b>
+          <small>{view.cards.length ? `${known.length} of ${view.cards.length - blanks} cards${blanks ? ` · ${blanks} to find` : ''}${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Fit the whole page in view'}</small></div>
         {torch !== null && <button class={`round${torch ? ' on' : ''}`} aria-label="Light" aria-pressed={torch} onClick={() => {
           const track = (video.current?.srcObject as MediaStream)?.getVideoTracks()[0];
           track?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }).then(() => setTorch(!torch)).catch(() => {});
@@ -301,12 +311,12 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
             {state.binders.map((b) => <option value={b.id}>{b.name}</option>)}
             <option value="new">New binder…</option>
           </select>
-          <button class="btn" disabled={!known.length} onClick={() => (target ? trySave(target) : setMaking(true))}>Save page</button>
+          <button class="btn" disabled={!known.length && !blanks} onClick={() => (target ? trySave(target) : setMaking(true))}>Save page</button>
           {mode === 'photo' && !sample && <PhotoButton text="Next photo" />}
         </div>
       </div>
       {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
-      {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if (known.length && b) trySave(b); }} />}
+      {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((known.length || blanks) && b) trySave(b); }} />}
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? 'Not recognised'} close={() => setOpen(null)}>
         {openItem.card && <>
           <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
@@ -314,7 +324,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
           <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}
         <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>Wrong card? Choose another</button>
       </Sheet>}
-      {pickItem && <Picker suggestions={pickItem.c.matches.map((m) => cards[m.card])} close={() => setPicking(null)}
+      {pickItem && <Picker dex={needs[items.indexOf(pickItem)]} suggestions={pickItem.c.matches.map((m) => cards[m.card])} close={() => setPicking(null)}
         pick={(slot) => { fix(pickItem.c.id, { slot, variant: slot.variant }); setPicking(null); }} />}
     </main>
   );
@@ -333,17 +343,26 @@ function clip(g: CanvasRenderingContext2D, s: string, max: number) {
   return s.trimEnd() + '…';
 }
 
-function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Card | null, read: boolean) {
+function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Card | null, read: boolean, need?: string) {
   const w = widthOf(q), h = heightOf(q), [cx, cy] = centre(q);
   g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
-  g.lineJoin = 'round'; g.lineWidth = slot ? 2.5 : 1.5;
-  g.strokeStyle = slot ? '#ffd23f' : 'rgba(255,255,255,.65)';
-  g.setLineDash(slot ? [] : [6, 5]); g.stroke(); g.setLineDash([]);
+  g.lineJoin = 'round'; const has = slot && !slot.missing;
+  g.lineWidth = has ? 2.5 : 1.5;
+  g.strokeStyle = has ? '#ffd23f' : 'rgba(255,255,255,.65)';
+  g.setLineDash(has ? [] : [6, 5]); g.stroke(); g.setLineDash([]);
   g.save(); g.translate(cx, cy); g.rotate(Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]));
   g.textBaseline = 'alphabetic';
   const s = Math.max(0.85, Math.min(1.5, w / 112)), pad = 6 * s, room = w - pad * 2;
   if (!slot) {
     if (w > 60) { g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 6; g.fillText(read ? 'Tap to choose' : 'Reading…', 0, 4); }
+    g.restore(); return;
+  }
+  if (slot.missing) {
+    // a quiet strip: the page is about the cards that are there
+    const bh = 24 * s;
+    g.fillStyle = 'rgba(16,18,23,.8)'; g.fillRect(-w / 2 + 1, h / 2 - bh, w - 2, bh - 1);
+    g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'left'; g.fillStyle = '#b9c1ce';
+    g.fillText(clip(g, need ? `Need ${need}` : 'To find', room), -w / 2 + pad, h / 2 - 7.5 * s);
     g.restore(); return;
   }
   const variant = card?.variants.find((v) => v.id === slot.variant)?.label ?? slot.manual?.language ?? '';

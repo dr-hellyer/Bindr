@@ -11,6 +11,7 @@ export interface Track {
   looks: number; lastLook: number; turn: number;
   /** the page turned since this was last looked at: don't show it until it is checked */ doubt: boolean;
   matches: Match[];
+  /** a printed stand-in for a card still to find */ blank: boolean;
 }
 
 const SAME_PLACE = 0.35, FORGET = 4, POOL = 6;
@@ -47,7 +48,7 @@ export class Tracker {
   }
 
   private fresh(quad: Quad): Track {
-    return { id: this.next++, quad, missed: 0, sum: new Float32Array(DIM), looks: 0, lastLook: -1, turn: 0, doubt: false, matches: [] };
+    return { id: this.next++, quad, missed: 0, sum: new Float32Array(DIM), looks: 0, lastLook: -1, turn: 0, doubt: false, matches: [], blank: false };
   }
 
   /**
