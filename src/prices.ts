@@ -1,0 +1,98 @@
+// Prices come from CardCorpus's daily feed of TCGplayer and Cardmarket.
+import { sets, type Card } from './catalog';
+import { state, type Slot, type Source } from './store';
+
+type SetPrices = Record<string, Record<string, Partial<Record<Source, { price: number }>>>>;
+const HOST = 'https://prices.cardcorpus.com';
+const FRESH = 12 * 3600e3;
+const got = new Map<string, SetPrices>();
+const asked = new Set<string>();
+const listeners = new Set<() => void>();
+let queue = new Set<string>(), timer = 0;
+let rates: Record<string, number> | null = null;
+export let priceError = false;
+
+export const onPrices = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
+const changed = () => listeners.forEach((f) => f());
+
+async function cached(url: string): Promise<any> {
+  const store = await globalThis.caches?.open('bindr-prices').catch(() => undefined);
+  const hit = await store?.match(url);
+  if (hit && Date.now() - Number(hit.headers.get('x-at')) < FRESH) return hit.json();
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(String(res.status));
+    const text = await res.text();
+    store?.put(url, new Response(text, { headers: { 'x-at': String(Date.now()) } })).catch(() => {});
+    return JSON.parse(text);
+  } catch (e) {
+    if (hit) return hit.json(); // yesterday's price beats none
+    throw e;
+  }
+}
+
+async function flush() {
+  const ids = [...queue].sort();
+  queue = new Set(); timer = 0;
+  for (let i = 0; i < ids.length; i += 64) {
+    const part = ids.slice(i, i + 64);
+    try {
+      const d = await cached(`${HOST}/sets.json?sets=${part.join(',')}`);
+      for (const id of part) got.set(id, d.sets[id] ?? {});
+      priceError = false;
+    } catch {
+      priceError = true;
+      setTimeout(() => part.forEach((id) => asked.delete(id)), 15000); // try again later
+    }
+  }
+  if (!rates) rates = await cached(`${HOST}/rates.json`).then((r) => ({ EUR: 1, ...r.rates }), () => null);
+  changed();
+}
+
+function need(set: string) {
+  if (asked.has(set)) return;
+  asked.add(set); queue.add(set);
+  timer ||= setTimeout(flush, 60) as unknown as number;
+}
+
+const NATIVE: Record<Source, string> = { tcgplayer: 'USD', cardmarket: 'EUR' };
+
+function convert(amount: number, from: string): { amount: number; currency: string } {
+  const to = state.currency;
+  if (from === to || !rates?.[from] || !rates[to]) return { amount, currency: from };
+  return { amount: (amount / rates[from]) * rates[to], currency: to };
+}
+
+export interface Price { amount: number; currency: string }
+
+/** null: no price for that copy. undefined: still on its way. */
+export function priceOf(card: Card, variant: string): Price | null | undefined {
+  const set = sets[card.set].id;
+  need(set);
+  const prices = got.get(set);
+  if (!prices) return priceError ? null : undefined;
+  const p = prices[card.key.slice(set.length + 1)]?.[variant]?.[state.source]?.price;
+  return p === undefined ? null : convert(p, NATIVE[state.source]);
+}
+
+export function slotPrice(slot: Slot | null, find: (key: string) => Card | undefined): Price | null | undefined {
+  if (slot?.manual) return slot.manual.price === null ? null : convert(slot.manual.price, slot.manual.currency);
+  const card = slot?.card ? find(slot.card) : undefined;
+  return card ? priceOf(card, slot!.variant ?? card.variants[0].id) : null;
+}
+
+export const money = (p: Price) => new Intl.NumberFormat(undefined, {
+  style: 'currency', currency: p.currency, currencyDisplay: 'symbol',
+  maximumFractionDigits: p.amount >= 1000 ? 0 : 2, minimumFractionDigits: p.amount >= 1000 ? 0 : 2,
+}).format(p.amount);
+
+/** Adds up prices in the chosen currency; anything that couldn't be converted is left out, and counted. */
+export function total(list: (Price | null | undefined)[]): { text: string; missing: number } {
+  let sum = 0, missing = 0, currency = '';
+  for (const p of list) {
+    if (!p) { missing++; continue; }
+    currency ||= p.currency;
+    if (p.currency === currency) sum += p.amount; else missing++;
+  }
+  return { text: money({ amount: sum, currency: currency || state.currency }), missing };
+}

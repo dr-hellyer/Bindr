@@ -1,0 +1,61 @@
+import { cards } from './catalog';
+import type { FromWorker, ToWorker } from './vision/worker';
+
+export type Status =
+  | { state: 'idle' } | { state: 'loading'; share: number }
+  | { state: 'ready'; device: string } | { state: 'failed'; message: string };
+
+type SeenMessage = Extract<FromWorker, { type: 'seen' }>;
+
+/** One scanner for the life of the page: loading it is the slow part. */
+class Scanner {
+  status: Status = { state: 'idle' };
+  /** milliseconds the last live frame took */ pace = 0;
+  onStatus: () => void = () => {};
+  private worker?: Worker;
+  private tryGpu = true;
+  private watchdog = 0;
+  private waiting: { done: (m: SeenMessage) => void; fail: (e: Error) => void }[] = [];
+
+  start() {
+    if (this.worker) return;
+    this.set({ state: 'loading', share: 0 });
+    this.worker = new Worker(new URL('./vision/worker.ts', import.meta.url), { type: 'module' });
+    this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+      if (data.type === 'loading') {
+        this.set({ state: 'loading', share: data.done / data.total });
+        if (data.done >= data.total) this.watch();
+      } else if (data.type === 'ready') { clearTimeout(this.watchdog); this.set({ state: 'ready', device: data.device }); }
+      else if (data.type === 'seen') { this.pace = data.ms; this.waiting.shift()?.done(data); }
+      else this.fail(data.message);
+    };
+    this.worker.onerror = (e) => this.fail(e.message || 'The scanner stopped.');
+    this.send({ type: 'init', base: new URL(import.meta.env.BASE_URL, location.href).href, sets: Uint16Array.from(cards, (c) => c.set), tryGpu: this.tryGpu });
+  }
+
+  /** A graphics driver can stall for good while starting. Give it a while, then do without it. */
+  private watch() {
+    clearTimeout(this.watchdog);
+    if (this.tryGpu) this.watchdog = setTimeout(() => { this.tryGpu = false; this.retry(); }, 25000) as unknown as number;
+  }
+
+  retry() { clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.start(); }
+  reset() { this.send({ type: 'reset' }); }
+
+  scan(bitmap: ImageBitmap, still: boolean): Promise<SeenMessage> {
+    return new Promise((done, fail) => {
+      this.waiting.push({ done, fail });
+      this.worker!.postMessage({ type: 'frame', bitmap, still } satisfies ToWorker, [bitmap]);
+    });
+  }
+
+  private fail(message: string) {
+    clearTimeout(this.watchdog);
+    const w = this.waiting; this.waiting = [];
+    w.forEach((x) => x.fail(new Error(message)));
+    this.set({ state: 'failed', message });
+  }
+  private send(m: ToWorker) { this.worker?.postMessage(m); }
+  private set(s: Status) { this.status = s; this.onStatus(); }
+}
+export const scanner = new Scanner();

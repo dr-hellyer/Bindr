@@ -1,0 +1,45 @@
+// Turns the CardCorpus dataset into the one compact file the app loads.
+//   node scripts/build-catalog.mjs <path to pokemon-card-dataset/v1>
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+const root = process.argv[2];
+if (!root) throw new Error('usage: build-catalog.mjs <dataset>/v1');
+const read = (p) => JSON.parse(readFileSync(join(root, p), 'utf8'));
+
+// Copies nobody taps through in a binder: factory tests, misprints, jumbo cards.
+const SKIP_ROLES = new Set(['test', 'error', 'oversized']);
+
+const intern = () => {
+  const list = [], at = new Map();
+  return { list, id(value) {
+    const key = JSON.stringify(value);
+    if (!at.has(key)) { at.set(key, list.length); list.push(value); }
+    return at.get(key);
+  } };
+};
+const rarities = intern(), variants = intern();
+const sets = [], cards = [];
+
+for (const s of read('sets/english.json').sets) {
+  const set = read(`sets/${s.id}.json`);
+  const si = sets.length;
+  sets.push([s.id, s.name, s.released?.date ?? '', s.cardCount]);
+  for (const c of set.cards) {
+    const all = c.variants.filter((v) => !SKIP_ROLES.has(v.role));
+    const kept = all.length ? all : c.variants;
+    // the default copy first: it is the one a fresh scan assumes
+    kept.sort((a, b) => (b.id === c.defaultVariant) - (a.id === c.defaultVariant));
+    cards.push([
+      si, c.id, c.name, c.number?.printed ?? c.number?.short ?? '',
+      rarities.id(c.rarity ?? null), c.picture?.front?.image ?? '',
+      (c.species ?? []).map((x) => x.id),
+      kept.map((v) => variants.id([v.id, v.name ?? '', v.finish ?? ''])),
+    ]);
+  }
+}
+const species = read('pokemon.json').species.map((s) => [s.dex, s.name, s.generation]);
+const out = { source: 'CardCorpus (CC BY 4.0)', sets, rarities: rarities.list, variants: variants.list, species, cards };
+mkdirSync('public/data', { recursive: true });
+writeFileSync('public/data/catalog.json', JSON.stringify(out));
+console.log(`${sets.length} sets, ${cards.length} cards, ${variants.list.length} kinds of copy`);

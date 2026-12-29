@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+import { cropCard, EYE, iou, orderCorners, squareToQuad, type Quad } from './geometry';
+import { inferGrid, snapSize } from './grid';
+import { settle } from './match';
+import { DIM, Tracker } from './tracker';
+import { fitPage, samePage, type Binder } from '../store';
+import { variantLabel } from '../catalog';
+
+const box = (x: number, y: number, w = 63, h = 88): Quad => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+const page = (rows: number, cols: number, skip: number[] = []) =>
+  Array.from({ length: rows * cols }, (_, i) => i).filter((i) => !skip.includes(i)).map((i) => ({ i, q: box((i % cols) * 70, Math.floor(i / cols) * 96) }));
+const tilt = (q: Quad, a: number): Quad => q.map(([x, y]) => [x * Math.cos(a) - y * Math.sin(a), x * Math.sin(a) + y * Math.cos(a)]) as Quad;
+const unit = (k: number) => { const v = new Float32Array(DIM); v[k] = 1; return v; };
+
+describe('geometry', () => {
+  it('orders corners from any start', () => {
+    const q = box(10, 20);
+    expect(orderCorners([q[2], q[0], q[3], q[1]])).toEqual(q);
+  });
+  it('maps the unit square onto a perspective quad', () => {
+    const q: Quad = [[10, 12], [90, 5], [100, 130], [2, 120]], [a, b, c, d, e, f, g, h] = squareToQuad(q);
+    [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([x, y], i) => {
+      const z = g * x + h * y + 1;
+      expect((a * x + b * y + c) / z).toBeCloseTo(q[i][0]); expect((d * x + e * y + f) / z).toBeCloseTo(q[i][1]);
+    });
+  });
+  it('measures overlap', () => {
+    expect(iou(box(0, 0), box(0, 0))).toBeCloseTo(1);
+    expect(iou(box(0, 0, 10, 10), box(5, 0, 10, 10))).toBeCloseTo(1 / 3);
+    expect(iou(box(0, 0), box(500, 0))).toBe(0);
+  });
+  it('crops the right pixels', () => {
+    const w = 400, h = 500, px = new Uint8ClampedArray(w * h * 4).fill(255);
+    for (let y = 0; y < h; y++) for (let x = 0; x < 200; x++) px[(y * w + x) * 4] = 0; // left half has no red
+    const out = new Float32Array(3 * EYE * EYE);
+    cropCard(px, w, h, box(88, 50, 224, 312), out, 0);
+    expect(out[10]).toBeCloseTo(-0.485 / 0.229, 3);
+    expect(out[EYE - 10]).toBeCloseTo((1 - 0.485) / 0.229, 3);
+  });
+});
+
+describe('binder page', () => {
+  for (const [r, c] of [[3, 3], [2, 2], [3, 4], [4, 3], [1, 1]]) it(`finds a ${c} x ${r} page, tilted`, () => {
+    const g = inferGrid(page(r, c).map((p) => tilt(p.q, 0.15)));
+    expect([g.rows, g.cols]).toEqual([r, c]);
+    expect(g.cells).toEqual(page(r, c).map((p) => p.i));
+  });
+  it('leaves empty pockets empty, even a whole column', () => {
+    const cards = page(3, 3, [1, 4, 7]);
+    const g = inferGrid(cards.map((p) => p.q));
+    expect(g.cols).toBe(3); expect(g.cells).toEqual(cards.map((p) => p.i));
+  });
+  it('rounds up to a page that exists', () => expect(snapSize(3, 2)).toEqual({ rows: 3, cols: 3 }));
+  it('fits a scan into the binder and knows a rescan', () => {
+    const b: Binder = { id: 'b', name: 'b', rows: 3, cols: 3, pages: [] };
+    const { page: p, dropped } = fitPage(b, 1, 4, [{ card: 'a' }, null, { card: 'c' }, { card: 'd' }]);
+    expect(dropped).toBe(1); expect(p.slots[2]?.card).toBe('c');
+    expect(samePage(p, p)).toBe(true); expect(samePage(undefined, p)).toBe(false);
+  });
+});
+
+describe('tracking', () => {
+  it('keeps a card while the phone drifts and forgets it when it leaves', () => {
+    const t = new Tracker();
+    t.update([{ score: 1, quad: box(0, 0) }]); const id = t.tracks[0].id;
+    t.update([{ score: 1, quad: box(8, 5) }]); expect(t.tracks[0].id).toBe(id);
+    for (let i = 0; i < 6; i++) t.update([]);
+    expect(t.tracks).toHaveLength(0);
+  });
+  it('starts over when the page turns under it', () => {
+    const t = new Tracker(); t.update([{ score: 1, quad: box(0, 0) }]);
+    const c = t.tracks[0]; t.look(c, unit(0)); t.look(c, unit(0)); const id = c.id;
+    t.look(c, unit(1)); expect(c.id).not.toBe(id); expect(c.looks).toBe(1);
+  });
+  it('doubts every other card once one has changed, and checks those first', () => {
+    const t = new Tracker(), two = [0, 1, 2].map((i) => ({ score: 1, quad: box(i * 100, 0) }));
+    t.update(two); t.tracks.forEach((c, i) => t.look(c, unit(i)));
+    t.update(two); t.look(t.tracks[0], unit(9));
+    expect(t.tracks.map((c) => c.doubt)).toEqual([false, true, true]);
+    expect(t.due(2).map((c) => c.doubt)).toEqual([true, true]);
+  });
+  it('drops a lost card once another lies over its place', () => {
+    const t = new Tracker(); t.update([{ score: 1, quad: box(0, 0) }]);
+    t.update([{ score: 1, quad: box(35, 0) }]); expect(t.tracks).toHaveLength(1);
+  });
+  it('lets the page break a tie between reprints, but not overrule a clear match', () => {
+    const t = new Tracker(); t.update([0, 1, 2, 3].map((i) => ({ score: 1, quad: box(i * 100, 0) })));
+    const [a, b, c, d] = t.tracks;
+    a.matches = [{ card: 0, sim: 0.9 }]; b.matches = [{ card: 1, sim: 0.9 }];
+    c.matches = [{ card: 3, sim: 0.91 }, { card: 2, sim: 0.9 }]; d.matches = [{ card: 3, sim: 0.95 }, { card: 2, sim: 0.7 }];
+    const s = settle(t.tracks, [7, 7, 7, 8]);
+    expect(s.get(c)![0].card).toBe(2); expect(s.get(d)![0].card).toBe(3);
+  });
+});
+
+it('names finishes the way collectors do', () => {
+  expect(variantLabel('non-holo', 'Standard', 'non_holo')).toBe('Normal');
+  expect(variantLabel('reverse-holo', 'Reverse holo', 'reverse_holo')).toBe('Reverse holo');
+  expect(variantLabel('first-edition-holo', '1st Edition', 'holo')).toBe('1st Edition holo');
+  expect(variantLabel('non-holo-play-pokemon-stamp', 'Standard', 'non_holo')).toBe('Normal, play pokemon stamp');
+});

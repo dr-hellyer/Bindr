@@ -1,0 +1,71 @@
+import { useEffect, useState } from 'preact/hooks';
+
+export interface Manual { name: string; language: string; set: string; number: string; price: number | null; currency: string }
+export interface Slot { card?: string; variant?: string; manual?: Manual }
+export interface Page { slots: (Slot | null)[] }
+export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[] }
+export type Source = 'tcgplayer' | 'cardmarket';
+export interface State { version: 1; binders: Binder[]; target: string | null; source: Source; currency: string }
+
+const KEY = 'bindr';
+const blank: State = { version: 1, binders: [], target: null, source: 'tcgplayer', currency: 'USD' };
+
+export function parseState(text: string): State {
+  const s = JSON.parse(text);
+  if (s?.version !== 1 || !Array.isArray(s.binders)) throw new Error('That file is not a Bindr backup.');
+  for (const b of s.binders)
+    if (typeof b.name !== 'string' || !(b.rows > 0) || !(b.cols > 0) || !Array.isArray(b.pages))
+      throw new Error('That backup is damaged.');
+  return { ...blank, ...s };
+}
+
+function read(): State {
+  try { const t = localStorage.getItem(KEY); return t ? parseState(t) : blank; } catch { return blank; }
+}
+
+export let state = read();
+const listeners = new Set<() => void>();
+
+export function update(change: (draft: State) => void): void {
+  const draft = structuredClone(state);
+  change(draft);
+  state = draft;
+  localStorage.setItem(KEY, JSON.stringify(state));
+  // without this the browser may clear a collection when the phone is short on space
+  navigator.storage?.persist?.().catch(() => {});
+  listeners.forEach((f) => f());
+}
+
+export function useStore(): State {
+  const [, bump] = useState(0);
+  useEffect(() => { const f = () => bump((n) => n + 1); listeners.add(f); return () => { listeners.delete(f); }; }, []);
+  return state;
+}
+
+export const emptyPage = (b: { rows: number; cols: number }): Page => ({ slots: Array(b.rows * b.cols).fill(null) });
+
+export function addBinder(name: string, rows: number, cols: number): string {
+  const id = crypto.randomUUID();
+  update((s) => { s.binders.push({ id, name: name.trim() || `Binder ${s.binders.length + 1}`, rows, cols, pages: [] }); s.target = id; });
+  return id;
+}
+
+/** Puts a seen page (rows x cols) into a binder's page shape. */
+export function fitPage(b: Binder, rows: number, cols: number, cells: (Slot | null)[]): { page: Page; dropped: number } {
+  const page = emptyPage(b);
+  let dropped = 0;
+  cells.forEach((slot, i) => {
+    if (!slot) return;
+    const r = Math.floor(i / cols), c = i % cols;
+    if (r < b.rows && c < b.cols) page.slots[r * b.cols + c] = slot; else dropped++;
+  });
+  return { page, dropped };
+}
+
+/** The same page scanned twice in a row (or a rescan after a fix). */
+export function samePage(a: Page | undefined, b: Page): boolean {
+  if (!a) return false;
+  const filled = b.slots.filter((s) => s?.card).length;
+  const same = b.slots.filter((s, i) => s?.card && a.slots[i]?.card === s.card).length;
+  return filled > 0 && same / filled >= 0.7;
+}

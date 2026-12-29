@@ -1,0 +1,57 @@
+import { useMemo, useState } from 'preact/hooks';
+import { byDex, byKey, plain, sets, species, type Card } from '../catalog';
+import { state } from '../store';
+import { CardImage } from './bits';
+
+export function ownedCards(): Map<string, number> {
+  const n = new Map<string, number>();
+  for (const b of state.binders) for (const p of b.pages) for (const s of p.slots) if (s?.card) n.set(s.card, (n.get(s.card) ?? 0) + 1);
+  return n;
+}
+
+export function Pokedex() {
+  const owned = useMemo(ownedCards, [state]);
+  const have = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const key of owned.keys()) for (const d of byKey.get(key)?.dex ?? []) m.set(d, (m.get(d) ?? 0) + 1);
+    return m;
+  }, [owned]);
+  const [text, setText] = useState('');
+  const [gen, setGen] = useState(0);
+  const [only, setOnly] = useState<'all' | 'have' | 'missing'>('all');
+  const [open, setOpen] = useState<number | null>(null);
+  const list = species.filter((s) => (!gen || s.gen === gen) && (only === 'all' || (only === 'have') === have.has(s.dex))
+    && (!text || plain(s.name).includes(plain(text)) || String(s.dex) === text));
+  return (
+    <main class="screen">
+      <header class="top"><h1>Pokédex</h1><span class="tally"><b>{have.size}</b> of {species.length}</span></header>
+      <div class="bar"><i style={{ width: `${(have.size / species.length) * 100}%` }} /></div>
+      <div class="filters">
+        <input type="search" placeholder="Name or number" aria-label="Search Pokémon" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+        <select aria-label="Generation" value={gen} onChange={(e) => setGen(+e.currentTarget.value)}>
+          <option value={0}>Every generation</option>{[1, 2, 3, 4, 5, 6, 7, 8, 9].map((g) => <option value={g}>Generation {g}</option>)}</select>
+        <select aria-label="Show" value={only} onChange={(e) => setOnly(e.currentTarget.value as 'all')}>
+          <option value="all">Have and missing</option><option value="have">Have</option><option value="missing">Missing</option></select>
+      </div>
+      {!list.length && <p class="count">{only === 'have' && !have.size ? 'Nothing yet. Pokémon appear here as you save pages.' : 'No Pokémon matches.'}</p>}
+      <ul class="dex">
+        {list.map((s) => { const n = have.get(s.dex) ?? 0, all = byDex.get(s.dex)?.length ?? 0; return (
+          <li key={s.dex} class={n ? 'have' : ''}>
+            <button aria-expanded={open === s.dex} onClick={() => setOpen(open === s.dex ? null : s.dex)}>
+              <span class="no">{String(s.dex).padStart(4, '0')}</span><b>{s.name}</b><small>{n} / {all} cards</small><span class="caret">›</span></button>
+            {open === s.dex && <EveryCard cards={byDex.get(s.dex) ?? []} owned={owned} />}
+          </li>); })}
+      </ul>
+    </main>
+  );
+}
+
+function EveryCard({ cards, owned }: { cards: Card[]; owned: Map<string, number> }) {
+  if (!cards.length) return <p class="count">No English card shows this Pokémon.</p>;
+  return (
+    <div class="pick-grid tight">
+      {cards.map((c) => { const n = owned.get(c.key) ?? 0; return (
+        <span key={c.key}><CardImage card={c} dim={!n} />{n > 1 && <em class="times">×{n}</em>}<small>{sets[c.set].name} · {c.number}</small></span>); })}
+    </div>
+  );
+}

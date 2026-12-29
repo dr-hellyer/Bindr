@@ -1,0 +1,329 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { byKey, cards, type Card } from '../catalog';
+import { money, priceOf, slotPrice, total } from '../prices';
+import { scanner } from '../scanner';
+import { fitPage, samePage, state, update, type Slot } from '../store';
+import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
+import { inferGrid, snapSize } from '../vision/grid';
+import type { Seen } from '../vision/worker';
+import { NewBinder } from './binders';
+import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { Picker } from './picker';
+
+/** Below this the picture isn't a card we know (a foreign print, a card back, glare). */
+const SURE = 0.7;
+interface View { cards: Seen[]; width: number; height: number }
+/** What the person corrected by tapping, by tracked card. */
+interface Fix { slot?: Slot; variant?: string }
+const DEMO = ['4', '2', '15', '10', '16', '7', '8', '3', '14'].map((n) => `english/base-set/${n}`);
+const NOTHING: View = { cards: [], width: 1, height: 1 };
+
+export function Scan({ openPage }: { openPage: (binder: string, page: number) => void }) {
+  const [, bump] = useState(0);
+  const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null);
+  const [mode, setMode] = useState<'off' | 'live' | 'photo'>('off');
+  const [photo, setPhoto] = useState<ImageBitmap | null>(null);
+  const [camError, setCamError] = useState('');
+  const [view, setView] = useState<View>(NOTHING);
+  const [fixes, setFixes] = useState<Map<number, Fix>>(new Map());
+  const [open, setOpen] = useState<number | null>(null);
+  const [picking, setPicking] = useState<number | null>(null);
+  const [making, setMaking] = useState(false);
+  const [toast, setToast] = useState<{ text: string; go?: () => void } | null>(null);
+  const [torch, setTorch] = useState<boolean | null>(null);
+  const status = scanner.status;
+
+  useEffect(() => { scanner.onStatus = () => bump((n) => n + 1); return () => { scanner.onStatus = () => {}; }; }, []);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
+
+  // the camera
+  useEffect(() => {
+    if (mode !== 'live') return;
+    let stream: MediaStream | undefined, off = false;
+    (async () => {
+      try {
+        if (!navigator.mediaDevices) throw new Error('insecure');
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1920 } } });
+        if (off) return stream.getTracks().forEach((t) => t.stop());
+        video.current!.srcObject = stream;
+        await video.current!.play();
+        const caps = stream.getVideoTracks()[0].getCapabilities?.() as { torch?: boolean } | undefined;
+        setTorch(caps?.torch ? false : null);
+      } catch (e) {
+        if (off) return;
+        const name = (e as Error).name;
+        setCamError(name === 'NotAllowedError' ? 'Bindr needs the camera. Allow it in your browser’s site settings, then try again.'
+          : name === 'NotFoundError' ? 'No camera found. You can scan a photo instead.'
+          : 'The camera did not open. It only works over https. You can scan a photo instead.');
+        setMode('off');
+      }
+    })();
+    return () => { off = true; stream?.getTracks().forEach((t) => t.stop()); setTorch(null); };
+  }, [mode]);
+
+  // look, answer, look again: as fast as the phone manages
+  useEffect(() => {
+    if (mode !== 'live' || status.state !== 'ready') return;
+    let off = false;
+    scanner.reset(); setFixes(new Map());
+    (async () => {
+      while (!off) {
+        const v = video.current;
+        if (!v || v.readyState < 2 || document.hidden) { await new Promise((r) => setTimeout(r, 100)); continue; }
+        try {
+          const seen = await scanner.scan(await createImageBitmap(v), false);
+          if (!off) setView(seen);
+        } catch { return; }
+      }
+    })();
+    return () => { off = true; };
+  }, [mode, status.state]);
+
+  useEffect(() => {
+    if (mode !== 'photo' || !photo || status.state !== 'ready') return;
+    let off = false;
+    setView(NOTHING); setFixes(new Map());
+    createImageBitmap(photo).then((b) => scanner.scan(b, true)).then((s) => {
+      if (off) return;
+      setView(s);
+      if (!s.cards.length) setToast({ text: 'No cards found. Fill the frame with the page and avoid glare.' });
+    }).catch(() => {});
+    return () => { off = true; };
+  }, [mode, photo, status.state]);
+
+  const slotFor = (c: Seen): Slot | null => {
+    const fix = fixes.get(c.id);
+    if (fix?.slot) return { ...fix.slot, ...(fix.variant ? { variant: fix.variant } : {}) };
+    const m = c.matches[0];
+    if (!m || m.sim < SURE) return null;
+    const card = cards[m.card];
+    return { card: card.key, variant: fix?.variant && card.variants.some((v) => v.id === fix.variant) ? fix.variant : card.variants[0].id };
+  };
+  const cardFor = (c: Seen): Card | null => {
+    const fix = fixes.get(c.id)?.slot;
+    if (fix?.manual) return null;
+    if (fix?.card) return byKey.get(fix.card) ?? null;
+    return c.matches[0]?.sim >= SURE ? cards[c.matches[0].card] : null;
+  };
+  const fix = (id: number, f: Fix) => setFixes((m) => new Map(m).set(id, { ...m.get(id), ...f }));
+
+  const items = view.cards.map((c) => ({ c, slot: slotFor(c), card: cardFor(c) }));
+  const known = items.filter((i) => i.slot);
+  const sum = total(known.map((i) => slotPrice(i.slot, (k) => byKey.get(k))));
+  const grid = useMemo(() => inferGrid(view.cards.map((c) => c.quad)), [view]);
+  const target = state.binders.find((b) => b.id === state.target) ?? null;
+
+  // the overlay: drawn every frame, easing between answers so outlines glide
+  const latest = useRef({ items, view }); latest.current = { items, view };
+  useEffect(() => {
+    if (mode === 'off') return;
+    const eased = new Map<number, number[]>();
+    let raf = 0;
+    const draw = () => {
+      raf = requestAnimationFrame(draw);
+      const cv = canvas.current; if (!cv) return;
+      const { items, view } = latest.current;
+      const r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+      if (cv.width !== Math.round(W * r)) cv.width = Math.round(W * r);
+      if (cv.height !== Math.round(H * r)) cv.height = Math.round(H * r);
+      const g = cv.getContext('2d')!;
+      g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, W, H);
+      const put = place(view, W, H);
+      const ids = new Set(items.map((i) => i.c.id));
+      for (const id of eased.keys()) if (!ids.has(id)) eased.delete(id);
+      for (const { c, slot, card } of items) {
+        const goal = c.quad.flat(), now = eased.get(c.id) ?? goal;
+        const next = now.map((v, i) => v + (goal[i] - v) * 0.35);
+        eased.set(c.id, next);
+        const q = [0, 2, 4, 6].map((i) => put(next[i], next[i + 1])) as Quad;
+        label(g, q, slot, card, c.looks > 0);
+      }
+    };
+    draw();
+    return () => cancelAnimationFrame(raf);
+  }, [mode]);
+
+  // tap: next finish. hold: everything about the card.
+  const press = useRef<{ id: number; timer: number; held: boolean } | null>(null);
+  const hit = (e: PointerEvent) => {
+    const box = canvas.current!.getBoundingClientRect();
+    const put = place(view, box.width, box.height);
+    return items.find(({ c }) => contains(c.quad.map(([x, y]) => put(x, y)) as Quad, [e.clientX - box.left, e.clientY - box.top]));
+  };
+  const down = (e: PointerEvent) => {
+    const it = hit(e); if (!it) return;
+    const p = { id: it.c.id, held: false, timer: 0 };
+    p.timer = setTimeout(() => { p.held = true; setOpen(it.c.id); }, 420) as unknown as number;
+    press.current = p;
+  };
+  const up = (e: PointerEvent) => {
+    const p = press.current; press.current = null;
+    if (!p) return; clearTimeout(p.timer);
+    const it = hit(e);
+    if (p.held || !it || it.c.id !== p.id) return;
+    if (!it.c.looks) return;
+    if (!it.slot) setPicking(it.c.id);
+    else if (!it.card) setOpen(it.c.id);
+    else {
+      const at = it.card.variants.findIndex((v) => v.id === it.slot!.variant);
+      const next = it.card.variants[(at + 1) % it.card.variants.length];
+      fix(it.c.id, { variant: next.id });
+      if (it.card.variants.length === 1) setToast({ text: `${it.card.name} was only printed as ${next.label.toLowerCase()}.` });
+    }
+  };
+
+  const savePage = (binderId: string) => {
+    const b = state.binders.find((x) => x.id === binderId)!;
+    // an open spread shows two pages at once
+    const spread = grid.cols >= 6 && grid.cols % 2 === 0 && grid.cols / 2 === b.cols;
+    const sides = spread ? [0, 1] : [0], cols = spread ? grid.cols / 2 : grid.cols;
+    let dropped = 0, at = 0; const said: string[] = [];
+    update((s) => {
+      const draft = s.binders.find((x) => x.id === binderId)!;
+      for (const side of sides) {
+        const cells: (Slot | null)[] = Array(grid.rows * cols).fill(null);
+        items.forEach(({ slot }, i) => {
+          const r = Math.floor(grid.cells[i] / grid.cols), c = (grid.cells[i] % grid.cols) - side * cols;
+          if (c >= 0 && c < cols) cells[r * cols + c] = slot;
+        });
+        const fitted = fitPage(b, grid.rows, cols, cells);
+        dropped += fitted.dropped;
+        const again = draft.pages.findLastIndex((p, i) => i >= draft.pages.length - 2 && samePage(p, fitted.page));
+        const blank = draft.pages.findIndex((p) => p.slots.every((x) => !x));
+        at = again >= 0 ? again : blank >= 0 ? blank : draft.pages.length;
+        draft.pages[at] = fitted.page;
+        said.push(`page ${at + 1}${again >= 0 ? ' again' : ''}`);
+      }
+      s.target = binderId;
+    });
+    navigator.vibrate?.(30);
+    const lost = dropped ? ` ${dropped} did not fit a ${b.cols} × ${b.rows} page.` : '';
+    setToast({ text: `Saved ${said.join(' and ')} of ${b.name}.${lost}`, go: () => openPage(binderId, at) });
+  };
+
+  const start = (m: 'live') => { setCamError(''); setView(NOTHING); scanner.start(); setMode(m); };
+  const usePhoto = async (file?: File) => {
+    if (!file) return;
+    scanner.start();
+    try {
+      const full = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      const k = Math.min(1, 3000 / Math.max(full.width, full.height));
+      setPhoto(k < 1 ? await createImageBitmap(full, { resizeWidth: Math.round(full.width * k), resizeHeight: Math.round(full.height * k), resizeQuality: 'high' }) : full);
+      setMode('photo');
+    } catch { setCamError('That file is not a photo this browser can open.'); }
+  };
+  const still = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    if (mode !== 'photo' || !photo || !still.current) return;
+    still.current.width = photo.width; still.current.height = photo.height;
+    still.current.getContext('2d')!.drawImage(photo, 0, 0);
+  }, [mode, photo]);
+
+  const PhotoButton = ({ text }: { text: string }) => (
+    <label class="btn quiet file">{text}<input type="file" accept="image/*" onChange={(e) => { usePhoto(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label>
+  );
+
+  if (mode === 'off') return (
+    <main class="screen start">
+      <div class="demo" aria-hidden="true">{DEMO.map((k) => { const c = byKey.get(k); return c && (
+        <span key={k}><CardImage card={c} /><span class="tag"><b>{c.name}</b><PriceTag slot={{ card: k, variant: c.variants[0].id }} /></span></span>); })}</div>
+      <div class="intro">
+        <h1>Point at a page.<br />See every card.</h1>
+        <p>Bindr names and prices the whole binder page while you hold the phone over it.</p>
+        {camError && <p class="error" role="alert">{camError}</p>}
+        <button class="btn big" onClick={() => start('live')}>Start scanning</button>
+        <PhotoButton text="Scan a photo" />
+        <p class="hint">The first scan downloads the card scanner, about 60 MB. After that it is stored on your phone.</p>
+      </div>
+    </main>
+  );
+
+  const openItem = items.find((i) => i.c.id === open), pickItem = items.find((i) => i.c.id === picking);
+  const size = snapSize(grid.rows, grid.cols >= 6 ? grid.cols / 2 : grid.cols);
+  return (
+    <main class="scan">
+      {mode === 'live' ? <video ref={video} playsInline muted /> : <canvas ref={still} class="still" />}
+      <canvas ref={canvas} class="overlay" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { clearTimeout(press.current?.timer); press.current = null; }} onContextMenu={(e) => e.preventDefault()} />
+      <div class="scan-top">
+        <button class="round" aria-label="Stop scanning" onClick={() => { setMode('off'); setView(NOTHING); }}>✕</button>
+        <div class="sum" aria-live="off"><b>{known.length ? sum.text : 'Looking…'}</b>
+          <small>{view.cards.length ? `${known.length} of ${view.cards.length} cards${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Fit the whole page in view'}</small></div>
+        {torch !== null && <button class={`round${torch ? ' on' : ''}`} aria-label="Light" aria-pressed={torch} onClick={() => {
+          const track = (video.current?.srcObject as MediaStream)?.getVideoTracks()[0];
+          track?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }).then(() => setTorch(!torch)).catch(() => {});
+        }}>☀</button>}
+      </div>
+      {status.state === 'loading' && <div class="load"><p>{status.share < 1 ? 'Downloading the card scanner' : 'Starting the card scanner'}</p><div class="bar"><i style={{ width: `${status.share * 100}%` }} /></div></div>}
+      {status.state === 'failed' && <div class="load" role="alert"><p>The scanner did not start.</p><small>{status.message}</small><button class="btn" onClick={() => scanner.retry()}>Try again</button></div>}
+      {toast && <div class="toast" role="status"><span>{toast.text}</span>{toast.go && <button class="text-btn" onClick={toast.go}>View</button>}</div>}
+      <div class="scan-foot">
+        {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details.</p>}
+        <div class="row">
+          <select aria-label="Save to" value={target?.id ?? ''} onChange={(e) => { const v = e.currentTarget.value; if (v === 'new') { setMaking(true); e.currentTarget.value = target?.id ?? ''; } else update((s) => { s.target = v || null; }); }}>
+            {!target && <option value="">No binder yet</option>}
+            {state.binders.map((b) => <option value={b.id}>{b.name}</option>)}
+            <option value="new">New binder…</option>
+          </select>
+          <button class="btn" disabled={!known.length} onClick={() => (target ? savePage(target.id) : setMaking(true))}>Save page</button>
+          {mode === 'photo' && <PhotoButton text="Next photo" />}
+        </div>
+      </div>
+      {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); if (known.length) savePage(id); }} />}
+      {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? 'Not recognised'} close={() => setOpen(null)}>
+        {openItem.card && <>
+          <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
+          <Finishes card={openItem.card} value={openItem.slot!.variant!} change={(variant) => fix(openItem.c.id, { variant })} />
+          <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}
+        <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>Wrong card? Choose another</button>
+      </Sheet>}
+      {pickItem && <Picker suggestions={pickItem.c.matches.map((m) => cards[m.card])} close={() => setPicking(null)}
+        pick={(slot) => { fix(pickItem.c.id, { slot, variant: slot.variant }); setPicking(null); }} />}
+    </main>
+  );
+}
+
+/** Photo pixels -> screen pixels. The whole picture shows: what you see is what is scanned. */
+function place(v: View, W: number, H: number) {
+  const k = Math.min(W / v.width, H / v.height);
+  const ox = (W - v.width * k) / 2, oy = (H - v.height * k) / 2;
+  return (x: number, y: number): [number, number] => [x * k + ox, y * k + oy];
+}
+
+function clip(g: CanvasRenderingContext2D, s: string, max: number) {
+  if (g.measureText(s).width <= max) return s;
+  while (s.length > 1 && g.measureText(s + '…').width > max) s = s.slice(0, -1);
+  return s.trimEnd() + '…';
+}
+
+function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Card | null, read: boolean) {
+  const w = widthOf(q), h = heightOf(q), [cx, cy] = centre(q);
+  g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
+  g.lineJoin = 'round'; g.lineWidth = slot ? 2.5 : 1.5;
+  g.strokeStyle = slot ? '#ffd23f' : 'rgba(255,255,255,.65)';
+  g.setLineDash(slot ? [] : [6, 5]); g.stroke(); g.setLineDash([]);
+  g.save(); g.translate(cx, cy); g.rotate(Math.atan2(q[1][1] - q[0][1], q[1][0] - q[0][0]));
+  g.textBaseline = 'alphabetic';
+  const s = Math.max(0.85, Math.min(1.5, w / 112)), pad = 6 * s, room = w - pad * 2;
+  if (!slot) {
+    if (w > 60) { g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 6; g.fillText(read ? 'Tap to choose' : 'Reading…', 0, 4); }
+    g.restore(); return;
+  }
+  const variant = card?.variants.find((v) => v.id === slot.variant)?.label ?? slot.manual?.language ?? '';
+  const p = card ? priceOf(card, slot.variant!) : slotPrice(slot, () => undefined);
+  const bh = 51 * s, top = h / 2 - bh;
+  g.fillStyle = 'rgba(16,18,23,.86)'; g.fillRect(-w / 2 + 1, top, w - 2, bh - 1);
+  g.textAlign = 'left';
+  g.fillStyle = '#fff'; g.font = `600 ${14 * s}px "Barlow Condensed", sans-serif`;
+  g.fillText(clip(g, card?.name ?? slot.manual!.name, room), -w / 2 + pad, top + 14.5 * s);
+  g.fillStyle = '#b9c1ce'; g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`;
+  g.fillText(clip(g, card ? `${card.number} ${setName(card)}` : slot.manual!.number, room), -w / 2 + pad, top + 27.5 * s);
+  g.fillStyle = p ? '#ffd23f' : '#b9c1ce'; g.font = `600 ${16 * s}px "Barlow Condensed", sans-serif`;
+  const price = p ? money(p) : p === undefined ? '…' : 'No price';
+  g.fillText(price, -w / 2 + pad, top + 44 * s);
+  const used = g.measureText(price).width + 6 * s;
+  if (variant && variant !== 'Normal') {
+    g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`; g.fillStyle = '#7fe0d0'; g.textAlign = 'right';
+    g.fillText(clip(g, variant, room - used), w / 2 - pad, top + 44 * s);
+  }
+  g.restore();
+}

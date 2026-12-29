@@ -1,0 +1,129 @@
+import { useState } from 'preact/hooks';
+import { byKey } from '../catalog';
+import { slotPrice, total } from '../prices';
+import { addBinder, emptyPage, state, update, type Binder, type Slot } from '../store';
+import { SIZES } from '../vision/grid';
+import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { Picker } from './picker';
+
+type Open = { binder: string; page: number } | null;
+const slotsOf = (b: Binder) => b.pages.flatMap((p) => p.slots).filter((s): s is Slot => !!s);
+const worth = (slots: (Slot | null)[]) => total(slots.filter(Boolean).map((s) => slotPrice(s, (k) => byKey.get(k))));
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+export function NewBinder({ close, done, size }: { close: () => void; done: (id: string) => void; size?: { rows: number; cols: number } }) {
+  const options = size && !SIZES.some(([c, r]) => c === size.cols && r === size.rows) ? [...SIZES, [size.cols, size.rows]] : SIZES;
+  const [shape, setShape] = useState(size ? `${size.cols}x${size.rows}` : '3x3');
+  return (
+    <Sheet title="New binder" close={close}>
+      <form class="form" onSubmit={(e) => {
+        e.preventDefault();
+        const [cols, rows] = shape.split('x').map(Number);
+        done(addBinder(String(new FormData(e.currentTarget).get('name') ?? ''), rows, cols));
+      }}>
+        <label>Name<input name="name" placeholder={`Binder ${state.binders.length + 1}`} autocomplete="off" /></label>
+        <fieldset><legend>Pockets on a page{size ? ' (detected from your scan)' : ''}</legend>
+          <div class="shapes">{options.map(([c, r]) => { const v = `${c}x${r}`; return (
+            <label class={shape === v ? 'on' : ''}><input type="radio" name="shape" value={v} checked={shape === v} onChange={() => setShape(v)} />
+              <span class="mini" style={{ gridTemplateColumns: `repeat(${c}, 7px)` }}>{Array.from({ length: c * r }, () => <i />)}</span>{c} × {r}</label>); })}
+          </div>
+        </fieldset>
+        <button class="btn">Create binder</button>
+      </form>
+    </Sheet>
+  );
+}
+
+export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => void }) {
+  const [adding, setAdding] = useState(false);
+  const binder = open && state.binders.find((b) => b.id === open.binder);
+  if (binder) return <BinderView key={binder.id} binder={binder} page={Math.min(open!.page, Math.max(0, binder.pages.length - 1))}
+    go={(page) => setOpen({ binder: binder.id, page })} back={() => setOpen(null)} />;
+  const all = state.binders.flatMap(slotsOf), sum = worth(all);
+  return (
+    <main class="screen">
+      <header class="top"><h1>Binders</h1><button class="btn small" onClick={() => setAdding(true)}>New binder</button></header>
+      {all.length > 0 && <p class="worth"><b>{sum.text}</b> across {plural(all.length, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
+      {!state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>
+        <button class="btn" onClick={() => setAdding(true)}>New binder</button></div>}
+      <ul class="shelf">
+        {state.binders.map((b) => { const s = slotsOf(b); return (
+          <li><button onClick={() => setOpen({ binder: b.id, page: 0 })}>
+            <span class="cover" style={{ gridTemplateColumns: `repeat(${b.cols}, 1fr)` }}>
+              {(b.pages[0] ?? emptyPage(b)).slots.map((x) => { const c = x?.card && byKey.get(x.card); return <i>{c && <CardImage card={c} />}</i>; })}
+            </span>
+            <span class="about"><b>{b.name}</b><small>{plural(b.pages.length, 'page')} · {plural(s.length, 'card')} · {b.cols} × {b.rows}</small></span>
+            <span class="price">{s.length ? worth(s).text : ''}</span>
+          </button></li>); })}
+      </ul>
+      {adding && <NewBinder close={() => setAdding(false)} done={(id) => {
+        update((s) => { const b = s.binders.find((x) => x.id === id)!; b.pages.push(emptyPage(b)); });
+        setAdding(false); setOpen({ binder: id, page: 0 });
+      }} />}
+    </main>
+  );
+}
+
+function BinderView({ binder, page, go, back }: { binder: Binder; page: number; go: (p: number) => void; back: () => void }) {
+  const [slotAt, setSlotAt] = useState<number | null>(null);
+  const [picking, setPicking] = useState<number | null>(null);
+  const [moving, setMoving] = useState<{ page: number; at: number } | null>(null);
+  const [editing, setEditing] = useState(false);
+  const slots = binder.pages[page]?.slots ?? [];
+  const edit = (f: (b: Binder) => void) => update((s) => f(s.binders.find((b) => b.id === binder.id)!));
+  const put = (at: number, slot: Slot | null) => edit((b) => { b.pages[page].slots[at] = slot; });
+  const tap = (i: number) => {
+    if (moving) {
+      edit((b) => {
+        const from = b.pages[moving.page].slots, to = b.pages[page].slots, held = from[moving.at];
+        from[moving.at] = to[i]; to[i] = held;
+      });
+      setMoving(null);
+    } else if (slots[i]) setSlotAt(i); else setPicking(i);
+  };
+  const open = slotAt === null ? null : slots[slotAt];
+  const card = open?.card ? byKey.get(open.card) : undefined;
+  return (
+    <main class="screen">
+      <header class="top"><button class="back" onClick={back} aria-label="All binders">‹</button><h1>{binder.name}</h1>
+        <button class="btn quiet small" onClick={() => setEditing(true)}>Edit</button></header>
+      <div class="pager">
+        <button aria-label="Previous page" disabled={page === 0} onClick={() => go(page - 1)}>‹</button>
+        <span><b>Page {binder.pages.length ? page + 1 : 0}</b> of {binder.pages.length}<em>{worth(slots).text}</em></span>
+        {page < binder.pages.length - 1
+          ? <button aria-label="Next page" onClick={() => go(page + 1)}>›</button>
+          : <button aria-label="Add a page" onClick={() => { edit((b) => { b.pages.push(emptyPage(b)); }); go(binder.pages.length); }}>+</button>}
+      </div>
+      {moving && <p class="moving">Tap the pocket to move it to. <button class="text-btn" onClick={() => setMoving(null)}>Cancel</button></p>}
+      <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
+        {slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
+          <button class={`pocket${moving?.page === page && moving.at === i ? ' held' : ''}`} onClick={() => tap(i)}
+            aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : `Empty pocket ${i + 1}`}>
+            {c ? <CardImage card={c} /> : s?.manual ? <span class="art"><span class="art-name">{s.manual.name}<small>{s.manual.language}</small></span></span> : <span class="art hole">+</span>}
+            {s && <span class="under"><PriceTag slot={s} />{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
+          </button>); })}
+      </div></div>
+      {open && slotAt !== null && (
+        <Sheet key={slotAt} title={card?.name ?? open.manual!.name} close={() => setSlotAt(null)}>
+          {card ? <><div class="detail"><CardImage card={card} /><dl>
+              <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
+            <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => put(slotAt, { ...open, variant })} />
+            <PriceLinks card={card} variant={open.variant ?? ''} /></>
+            : <dl class="solo"><dt>Language</dt><dd>{open.manual!.language}</dd><dt>Set</dt><dd>{open.manual!.set || 'Not given'}</dd><dt>Number</dt><dd>{open.manual!.number || 'Not given'}</dd><dt>Price</dt><dd><PriceTag slot={open} /></dd></dl>}
+          <div class="row">
+            <button class="btn quiet" onClick={() => { setPicking(slotAt); setSlotAt(null); }}>Change card</button>
+            <button class="btn quiet" onClick={() => { setMoving({ page, at: slotAt }); setSlotAt(null); }}>Move</button>
+            <button class="btn quiet danger" onClick={() => { put(slotAt, null); setSlotAt(null); }}>Remove</button>
+          </div>
+        </Sheet>)}
+      {picking !== null && <Picker close={() => setPicking(null)} pick={(s) => { put(picking, s); setPicking(null); }} />}
+      {editing && <Sheet title="Edit binder" close={() => setEditing(false)}>
+        <form class="form" onSubmit={(e) => { e.preventDefault(); const n = String(new FormData(e.currentTarget).get('name')).trim(); if (n) edit((b) => { b.name = n; }); setEditing(false); }}>
+          <label>Name<input name="name" value={binder.name} required /></label><button class="btn">Save name</button></form>
+        <div class="row">
+          {binder.pages.length > 0 && <button class="btn quiet danger" onClick={() => { if (confirm(`Delete page ${page + 1} and its cards?`)) { edit((b) => { b.pages.splice(page, 1); }); go(Math.max(0, page - 1)); setEditing(false); } }}>Delete page {page + 1}</button>}
+          <button class="btn quiet danger" onClick={() => { if (confirm(`Delete ${binder.name} and all its pages?`)) { back(); update((s) => { s.binders = s.binders.filter((b) => b.id !== binder.id); if (s.target === binder.id) s.target = null; }); } }}>Delete binder</button>
+        </div></Sheet>}
+    </main>
+  );
+}

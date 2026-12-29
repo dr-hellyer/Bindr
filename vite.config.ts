@@ -1,0 +1,15 @@
+import { defineConfig } from 'vite';
+import preact from '@preact/preset-vite';
+
+// Lets the scanner use several processor cores. GitHub Pages can't send these
+// headers, so there public/sw.js adds them.
+const headers = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
+
+export default defineConfig({
+  server: { headers },
+  base: './', // works from any GitHub Pages sub-path
+  plugins: [preact()],
+  worker: { format: 'es' },
+  optimizeDeps: { exclude: ['onnxruntime-web'] },
+  build: { target: 'es2022', chunkSizeWarningLimit: 1500 },
+});

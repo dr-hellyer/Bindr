@@ -1,0 +1,8 @@
+{
+ "check.bin": 36608,
+ "detector.onnx": 5518652,
+ "heads.bin": 529424,
+ "index-cards.bin": 82154,
+ "index-vectors.bin": 21031424,
+ "matcher.onnx": 25799695
+}

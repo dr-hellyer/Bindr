@@ -1,0 +1,43 @@
+import { useState } from 'preact/hooks';
+import { scanner } from '../scanner';
+import { parseState, state, update, type Source } from '../store';
+
+export function Settings() {
+  const [note, setNote] = useState('');
+  const save = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(state)], { type: 'application/json' }));
+    a.download = `bindr-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const load = async (file?: File) => {
+    if (!file) return;
+    try {
+      const s = parseState(await file.text());
+      if (state.binders.length && !confirm(`Replace your ${state.binders.length} binders with the ${s.binders.length} in this file?`)) return;
+      update((d) => Object.assign(d, s));
+      setNote(`Restored ${s.binders.length} binders.`);
+    } catch (e) { setNote(e instanceof SyntaxError ? 'That file is not a Bindr backup.' : (e as Error).message); }
+  };
+  return (
+    <main class="screen">
+      <header class="top"><h1>Settings</h1></header>
+      <div class="form">
+        <label>Price source<select value={state.source} onChange={(e) => { const v = e.currentTarget.value as Source; update((s) => { s.source = v; }); }}>
+          <option value="tcgplayer">TCGplayer market price</option><option value="cardmarket">Cardmarket trend</option></select></label>
+        <label>Currency<select value={state.currency} onChange={(e) => { const v = e.currentTarget.value; update((s) => { s.currency = v; }); }}>
+          {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY'].map((c) => <option>{c}</option>)}</select></label>
+        <p class="hint">eBay sold listings and PriceCharting open from a card's details. Neither lets a web app read its prices for free.</p>
+        <h2>Backup</h2>
+        <p class="hint">Your binders are kept in this browser only. Save a copy now and then, or to move to another phone.</p>
+        <div class="row"><button class="btn" onClick={save}>Save backup</button>
+          <label class="btn quiet file">Restore backup<input type="file" accept="application/json,.json" onChange={(e) => { load(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
+        {note && <p role="status">{note}</p>}
+        <h2>About</h2>
+        {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace > 0 && `, ${Math.round(scanner.pace)} ms a frame`}.</p>}
+        <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Scanning happens on your phone; photos are never uploaded. Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
+      </div>
+    </main>
+  );
+}
