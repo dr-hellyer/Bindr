@@ -2,7 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadCatalog, sets } from './catalog';
-import { find, follow, progress, read } from './goal';
+import { cards } from './catalog';
+import { find, follow, progress, read, setGoal } from './goal';
+import { inMaster } from './ui/sets';
 import { spotFor } from './order';
 import type { Binder, Goal } from './store';
 
@@ -74,5 +76,27 @@ describe('a binder with a goal', () => {
     const card = (n: string) => ({ card: ask(`every ${n}`).items[0].card!.key });
     b.pages = [{ slots: [card('Bulbasaur'), { missing: true }, card('Venusaur'), card('Charmander'), { missing: true }, null, null, null, null] }];
     expect(progress(b, [1, 2, 3, 4, 5, 6].map(of))).toMatchObject({ have: 3, absent: [{ dex: 6 }] });
+  });
+});
+
+describe('completing a set', () => {
+  it('asks for exactly the cards the list of sets counts, in every set', () => {
+    const card = sets.map(() => 0), finish = sets.map(() => 0);
+    for (const c of cards) { card[c.set]++; finish[c.set] += inMaster(c).length; }
+    sets.forEach((s, n) => {
+      for (const [each, want] of [['card', card[n]], ['finish', finish[n]]] as const) {
+        const g = setGoal(s, each), { items } = find(read(g), g);
+        if (items.length !== want || items.some((i) => i.card!.set !== n)) throw new Error(`${s.id} ${each}: ${items.length}, not ${want}`);
+      }
+    });
+  });
+  it('leaves stamped copies out of a master set, and fills a binder in card order', () => {
+    const jungle = sets.find((s) => s.id === 'english/jungle')!, g = setGoal(jungle, 'finish'), { items } = find(read(g), g);
+    expect(items.length).toBe(128);
+    const b: Binder = { id: 'b', name: 'Jungle', rows: 3, cols: 3, pages: [], goal: g };
+    follow(b, items);
+    expect(b.pages.length).toBe(15);
+    expect(b.pages[0].slots.slice(0, 2).map((s) => s!.want)).toEqual(['english/jungle/1', 'english/jungle/1']);
+    expect(progress(b, items)).toMatchObject({ have: 0, absent: [], stale: 0 });
   });
 });

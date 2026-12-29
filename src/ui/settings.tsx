@@ -59,7 +59,7 @@ export function Settings({ showTour }: { showTour: () => void }) {
           <div class="looks">{([['name', 'Name only'], ['sprite', 'Name and sprite'], ['picture', 'Name and picture']] as const).map(([id, text]) => (
             <label class={state.dexLook === id ? 'on' : ''}><input type="radio" name="look" checked={state.dexLook === id} onChange={() => update((s) => { s.dexLook = id; })} />
               <span class="look">{id === 'name' ? <b>Aa</b> : <><DexImage dex={6} kind={id} /><DexImage dex={9} kind={id} missing /></>}</span>{text}</label>))}</div></fieldset>
-        <p class="hint">Pokémon you don't have yet show as silhouettes. Switch between list and grid on the Pokédex page.</p>
+        <p class="hint">Pokémon you don't have yet show as silhouettes. On the Pokédex page you can switch between list and grid, or track sets instead.</p>
         <h2>Backup</h2>
         <p class="hint">Your binders are kept in this browser only. Save a copy now and then, or to move to another phone.</p>
         <div class="row"><button class="btn" onClick={save}>Save backup</button>

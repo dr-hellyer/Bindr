@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
-import { byDex, byKey, languageName, loaded, nameOf, plain, species, type Card } from '../catalog';
+import { byDex, byKey, languageName, loaded, nameOf, plain, sets, species, type Card } from '../catalog';
 import { state, update } from '../store';
+import { SetView, Sets } from './sets';
 import { CardImage, DexImage, setName, Sheet } from './bits';
 
 export function ownedCards(): Map<string, number> {
@@ -11,7 +12,19 @@ export function ownedCards(): Map<string, number> {
 
 const photosOf = () => new Map(state.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((s) => (s?.card && s.photo ? [[s.card, s.photo] as const] : [])));
 
-export function Pokedex() {
+export function Pokedex({ openPage }: { openPage: (binder: string, page: number) => void }) {
+  const [set, setSet] = useState<string | null>(null);
+  if (set && sets.some((s) => s.id === set)) return <SetView id={set} back={() => setSet(null)} openPage={openPage} />;
+  return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><By /><Sets open={(id) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); }} /></main> : <ByPokemon />;
+}
+
+const By = () => (
+  <div class="either by" role="radiogroup" aria-label="Track">
+    {([['pokemon', 'Pokémon'], ['sets', 'Sets']] as const).map(([v, text]) => <button role="radio" aria-checked={state.dexBy === v} class={state.dexBy === v ? 'on' : ''}
+      onClick={() => update((s) => { s.dexBy = v; })}>{text}</button>)}</div>
+);
+
+function ByPokemon() {
   const owned = useMemo(ownedCards, [state]);
   const [language, setLanguage] = useState('');
   const have = useMemo(() => {
@@ -30,6 +43,7 @@ export function Pokedex() {
   return (
     <main class="screen">
       <header class="top"><h1>Pokédex</h1><span class="tally"><b>{have.size}</b> of {species.length}</span></header>
+      <By />
       <div class="bar"><i style={{ width: `${(have.size / species.length) * 100}%` }} /></div>
       <div class="either view" role="radiogroup" aria-label="View">
         {([['list', 'List'], ['grid', 'Grid']] as const).map(([v, text]) => <button role="radio" aria-checked={state.dexView === v} class={state.dexView === v ? 'on' : ''}

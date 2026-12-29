@@ -37,7 +37,7 @@ function Shapes({ size, change }: { size: Size; change: (s: Size) => void }) {
   );
 }
 
-export function NewBinder({ close, done, size }: { close: () => void; done: (id: string) => void; size?: Size }) {
+export function NewBinder({ close, done, size, name, note }: { close: () => void; done: (id: string) => void; size?: Size; name?: string; note?: string }) {
   const [shape, setShape] = useState<Size>(size ?? { rows: 3, cols: 3 });
   return (
     <Sheet title="New binder" close={close}>
@@ -45,8 +45,9 @@ export function NewBinder({ close, done, size }: { close: () => void; done: (id:
         e.preventDefault();
         done(addBinder(String(new FormData(e.currentTarget).get('name') ?? ''), shape.rows, shape.cols));
       }}>
-        <label>Name<input name="name" placeholder={`Binder ${state.binders.length + 1}`} autocomplete="off" /></label>
+        <label>Name<input name="name" defaultValue={name} placeholder={`Binder ${state.binders.length + 1}`} autocomplete="off" /></label>
         <fieldset><legend>Pockets on a page{size ? ' (detected from your scan)' : ''}</legend><Shapes size={shape} change={setShape} /></fieldset>
+        {note && <p class="hint">{note}</p>}
         <button class="btn">Create binder</button>
       </form>
     </Sheet>

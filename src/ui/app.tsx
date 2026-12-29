@@ -44,6 +44,7 @@ export function App() {
     return () => { off = true; };
   }, [languages]);
 
+  const openPage = (binder: string, page: number) => { setOpen({ binder, page }); setTab('binders'); };
   if (ready !== true) return (
     <main class="wait">{ready
       ? <><p>{ready}</p><button class="btn" onClick={() => location.reload()}>Try again</button></>
@@ -51,9 +52,9 @@ export function App() {
   );
   return (
     <>
-      {tab === 'scan' && <Scan openPage={(binder, page) => { setOpen({ binder, page }); setTab('binders'); }} />}
+      {tab === 'scan' && <Scan openPage={openPage} />}
       {tab === 'binders' && <Binders open={open} setOpen={setOpen} />}
-      {tab === 'pokedex' && <Pokedex />}
+      {tab === 'pokedex' && <Pokedex openPage={openPage} />}
       {tab === 'settings' && <Settings showTour={() => setTour(true)} />}
       {tour && <Tour close={() => setTour(false)} />}
       <nav class="tabs">

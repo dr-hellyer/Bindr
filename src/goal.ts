@@ -1,6 +1,6 @@
 // Reads a collecting goal written in plain words ("every English ghost type
 // from generations I and II, no promos") and finds the cards it asks for.
-import { byKey, cards, LANGUAGES, languageName, loaded, plain, sets, species, type Card, type Species } from './catalog';
+import { byKey, cards, LANGUAGES, languageName, loaded, plain, sets, species, type Card, type CardSet, type Species } from './catalog';
 import { dexOf } from './order';
 import { plan, type Binder, type Goal, type Slot } from './store';
 
@@ -14,6 +14,7 @@ interface Filter {
 export interface Reading {
   include: Filter; exclude: Filter; languages: string[]; each: Each; order: Order;
   /** what was understood, in words */ said: string[]; /** words that meant nothing here */ unknown: string[]; empty: boolean;
+  /** a whole set: a card with only left-out finishes still counts */ whole?: true;
 }
 
 const TYPES: Record<string, string> = Object.fromEntries([...['normal', 'fire', 'water', 'grass', 'electric', 'ice', 'fighting', 'poison', 'ground', 'flying',
@@ -56,7 +57,17 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const tidy = (s: string) => plain(s).replace(/[’‘`]/g, "'").replace(/[“”]/g, '"').replace(/&/g, ' and ').replace(/[–—]/g, '-').replace(/\s+/g, ' ');
 const list = (a: string[], and = 'and') => (a.length < 2 ? a.join() : `${a.slice(0, -1).join(', ')} ${and} ${a.at(-1)}`);
 
+/** The goal of completing one set: each card once, or every finish but stamped copies. */
+export const setGoal = (s: CardSet, each: 'card' | 'finish'): Goal =>
+  ({ text: `${each === 'finish' ? 'Master set of' : 'Every card in'} ${s.name}${s.language === 'english' ? '' : ` (${languageName(s.language)})`}`, set: s.id, each, order: 'date' });
+
 export function read(goal: Pick<Goal, 'text'> & Partial<Goal>): Reading {
+  const set = goal.set && sets.find((s) => s.id === goal.set);
+  if (set) {
+    const each = goal.each ?? 'card', master = each === 'finish';
+    return { include: { ...blank(), sets: [set.id] }, exclude: { ...blank(), finishes: master ? [(l) => /stamp/i.test(l)] : [] }, languages: [set.language], each, order: goal.order ?? 'date',
+      said: [`${languageName(set.language)} cards`, `from ${set.name}`, ...(master ? ['not stamped'] : [])], unknown: [], empty: false, whole: true };
+  }
   let text = ` ${tidy(goal.text)} `;
   /** Takes every match out of the text, so nothing is read twice. */
   const take = (re: RegExp, f: (m: RegExpExecArray) => void | false) => {
@@ -208,7 +219,7 @@ export function find(r: Reading, goal: Partial<Goal>): Found {
     let copies = c.variants;
     if (f.finishes.length) copies = copies.filter((v) => f.finishes.some((q) => q(v.label)));
     if (x.finishes.length) copies = copies.filter((v) => !x.finishes.some((q) => q(v.label)));
-    if (!copies.length) continue;
+    if (!copies.length) { if (!r.whole) continue; copies = c.variants.slice(0, 1); }
     if (x.decks && isDeck(c)) continue;
     if (isDeck(c) && !f.decks && !inSets.size) { decks++; if (!goal.decks) continue; }
     if (r.each === 'pokemon') {

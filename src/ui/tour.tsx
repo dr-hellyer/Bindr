@@ -28,7 +28,7 @@ const STEPS: { title: string; text: string; art: () => ComponentChildren }[] = [
   { title: 'Set a goal', text: 'In a binder, type what you’re collecting. Bindr fills the pages with grey placeholders, and each one turns to color when you add the card.', art: () => (
     <div class="tour-goal"><p>Charmander, Charmeleon and Charizard in English</p>
       <div class="pockets"><Pic n={46} /><Pic n={24} dim /><Pic n={4} dim /></div></div>) },
-  { title: 'Watch your Pokédex grow', text: 'It fills itself in as you save cards. Choose sprites, artwork or just names in Settings.', art: () => (
+  { title: 'Watch your Pokédex grow', text: 'It fills itself in as you save cards. Completing a set instead? Switch to Sets to see what you’re missing.', art: () => (
     <div class="tour-dex">{[1, 4, 7, 25, 39, 94, 133, 143, 150].map((d) => <span><DexImage dex={d} kind="sprite" missing={![4, 25, 94, 133].includes(d)} /></span>)}</div>) },
 ];
 
