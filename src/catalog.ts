@@ -84,6 +84,6 @@ export function searchCards(text: string, set: number | null, dex: number | null
   return from.filter((c) => (set === null || c.set === set) && (!language || c.language === language) && terms.every((t) => hay[c.i].includes(t)));
 }
 
-/** On the test page, the pictures it carries. */
+/** On the test page, the pictures it carries: each one's CSS on the shared sheet. */
 export const pictures = new Map<string, string>();
-export const picture = (id: string, width: 240 | 480 | 960 = 240) => PAGE ? pictures.get(id) ?? '' : `https://img.cardcorpus.com/s1/${width}/${id}.avif`;
+export const picture = (id: string, width: 240 | 480 | 960 = 240) => PAGE ? '' : `https://img.cardcorpus.com/s1/${width}/${id}.avif`;

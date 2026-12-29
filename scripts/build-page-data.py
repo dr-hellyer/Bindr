@@ -38,20 +38,18 @@ want = sorted({picture[k] for k in want if picture.get(k)})
 
 
 def fetch(pid):
-    im = Image.open(io.BytesIO(get(f"https://img.cardcorpus.com/s1/240/{pid}.avif"))).convert("RGB")
-    buffer = io.BytesIO()
-    im.save(buffer, "WEBP", quality=78)
-    return buffer.getvalue()
+    return Image.open(io.BytesIO(get(f"https://img.cardcorpus.com/s1/240/{pid}.avif"))).convert("RGB").resize((240, 335))
 
 
 with ThreadPoolExecutor(4) as pool:
-    files = list(pool.map(fetch, want))
-rows, at = [], 0
-for pid, f in zip(want, files):
-    rows.append([pid, at, at + len(f)])
-    at += len(f)
-(out / "pics/all.bin").write_bytes(b"".join(files))
-(out / "pics/list.json").write_text(json.dumps(rows))
+    images = list(pool.map(fetch, want))
+COLS = 16
+rows = -(-len(want) // COLS)
+sheet = Image.new("RGB", (COLS * 240, rows * 335))
+for i, im in enumerate(images):
+    sheet.paste(im, (i % COLS * 240, i // COLS * 335))
+sheet.save(out / "pics/sheet.webp", quality=78)
+(out / "pics/list.json").write_text(json.dumps({"cols": COLS, "rows": rows, "ids": want}))
 for s in scans:
     im = Image.open(examples / s["file"]).convert("RGB")
     im.thumbnail((1500, 1500))
