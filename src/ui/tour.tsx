@@ -1,13 +1,16 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { byKey } from '../catalog';
+import type { Binder } from '../store';
 import { worth } from './binders';
 import { CardImage, DexImage, PriceTag, setName } from './bits';
+import { CoverArt } from './cover';
 import { Swipe } from './swipe';
 
-const KEY = 'bindr-tour';
+// one higher when there is enough new in it to show it again to those who have seen it
+const KEY = 'bindr-tour', EDITION = '2';
 /** Whether the tutorial has been seen on this device. Not in the backup: a new phone shows it again. */
-export const toured = () => { try { return !!localStorage.getItem(KEY); } catch { return false; } };
+export const toured = () => { try { return localStorage.getItem(KEY) === EDITION; } catch { return false; } };
 
 const base = (n: number) => byKey.get(`english/base-set/${n}`);
 const Pic = ({ n, dim }: { n: number; dim?: boolean }) => <CardImage card={base(n)} dim={dim} />;
@@ -55,6 +58,22 @@ function ScanScene({ on }: { on: boolean }) {
         {at > 0 && at < 10 && <i class="beam" style={{ animationDuration: '1.7s' }} />}
         {at >= 10 && <b class="price total">{total}</b>}</div>
       <div class={`found one-card${at >= 12 ? ' hit' : ' off'}`}><Pic n={4} /><Price n={4} />{at === 11 && <i class="beam" style={{ animationDuration: '1s' }} />}</div>
+    </div>
+  );
+}
+
+// 1: the page goes down; 2: it is in the binder; 3, 5, 7: a card goes down; 4, 6, 8: it is on the stack
+const KEEP = [1000, 650, 900, 550, 350, 550, 350, 550], LOOSE = [4, 2, 15];
+function KeepScene({ on }: { on: boolean }) {
+  const at = useScene(on, KEEP), kept = Math.max(0, Math.floor((at - 2) / 2)), next = LOOSE[Math.min(kept, 2)];
+  const binder = { id: '', name: '', pages: [{ slots: at >= 2 ? PAGE_CARDS.map((n) => ({ card: base(n)?.key })) : [] }], cover: { color: 'gold' } } as unknown as Binder;
+  const page = <div class="tour-page">{PAGE_CARDS.map((n) => <Pic n={n} />)}</div>;
+  return (
+    <div class="tour-keep">
+      <div class="from">{page}{at < 2 && <div class={`fly${at === 1 ? ' gone' : ''}`}>{page}</div>}</div>
+      <div class="from loose"><Pic n={next} />{at > 2 && at % 2 === 1 && <div key={at} class="fly gone"><Pic n={next} /></div>}</div>
+      <div class="into"><CoverArt binder={binder} /><b>Binder</b><small key={`${at >= 2}`} class={at >= 2 ? 'pop' : ''}>{at >= 2 ? '9 cards' : 'Empty'}</small></div>
+      <div class="into"><span class="tour-heap">{LOOSE.map((n, i) => (kept > i ? <span class="pop"><Pic n={n} /></span> : <i />))}</span><b>Stack</b><small key={kept} class={kept ? 'pop' : ''}>{kept ? `${kept} card${kept === 1 ? '' : 's'}` : 'Empty'}</small></div>
     </div>
   );
 }
@@ -110,31 +129,34 @@ function DexScene({ on }: { on: boolean }) {
 }
 
 const STEPS: { title: string; text: string; Art: (p: { on: boolean }) => ComponentChildren }[] = [
-  { title: 'Scan a page or a single card', text: 'Point the camera at either one. Bindr works out which it is, then names and prices what it sees.', Art: ScanScene },
+  { title: 'Scan a page or a single card', text: 'Point the camera at either one. Bindr works out which it is, then names and prices what it sees. Nothing is saved until you add it.', Art: ScanScene },
+  { title: 'Fill binders and stacks', text: 'Add a whole page to a binder, just as it’s laid out. Put loose cards and bulk in a stack, which keeps count.', Art: KeepScene },
   { title: 'Tap or hold a card', text: 'On a scanned page, tap a card to change its finish, such as holo or reverse holo. Hold it for details, or to add just that card to a binder.', Art: TouchScene },
   { title: 'Flip through your binders', text: 'Swipe to turn the page. Tap a pocket to see its card, or tap an empty one to fill it.', Art: FlipScene },
   { title: 'Set a goal', text: 'In a binder, type what you’re collecting. Bindr fills the pages with grey placeholders, and each one turns to color when you add the card.', Art: GoalScene },
   { title: 'Watch your Pokédex grow', text: 'It fills itself in as you save cards. Completing a set instead? Switch to Sets to see what you’re missing.', Art: DexScene },
 ];
 
-/** The features, five cards to swipe through. Shown on the first visit and from Settings. */
+/** The features, a few cards to swipe through. Shown on the first visit and from Settings. */
 export function Tour({ close }: { close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [step, setStep] = useState(0);
   const last = step === STEPS.length - 1;
   useEffect(() => { ref.current!.showModal(); ref.current!.focus(); /* not on Skip */ }, []);
-  const done = () => { try { localStorage.setItem(KEY, '1'); } catch { /* storage blocked: it shows again next time */ } close(); };
+  // noted at the tap, as the dialog tells of its closing only a moment later
+  const seen = () => { try { localStorage.setItem(KEY, EDITION); } catch { /* storage blocked: it shows again next time */ } };
+  const done = () => { seen(); close(); }, shut = () => { seen(); ref.current!.close(); };
   return (
     <dialog ref={ref} class="tour" tabIndex={-1} aria-label="How Bindr works" onClose={done}
       onKeyDown={(e) => { const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (by) setStep(Math.max(0, Math.min(STEPS.length - 1, step + by))); }}>
       <div class="tour-in">
-        <header><small>{step + 1} of {STEPS.length}</small><button class="text-btn" onClick={() => ref.current!.close()}>{last ? 'Close' : 'Skip'}</button></header>
+        <header><small>{step + 1} of {STEPS.length}</small><button class="text-btn" onClick={shut}>{last ? 'Close' : 'Skip'}</button></header>
         <Swipe page={step} count={STEPS.length} go={setStep} panel={(n) => { const s = STEPS[n]; return (
           <div class="tour-step"><div class="tour-art" aria-hidden="true"><s.Art on={n === step} /></div><h2>{s.title}</h2><p>{s.text}</p></div>); }} />
         <div class="dots" aria-hidden="true">{STEPS.map((_, i) => <i class={i === step ? 'on' : ''} />)}</div>
         <div class="tour-foot">
           {step > 0 && <button class="btn quiet" onClick={() => setStep(step - 1)}>Back</button>}
-          <button class="btn" onClick={() => (last ? ref.current!.close() : setStep(step + 1))}>{last ? 'Start using Bindr' : 'Next'}</button></div>
+          <button class="btn" onClick={() => (last ? shut() : setStep(step + 1))}>{last ? 'Start using Bindr' : 'Next'}</button></div>
       </div>
     </dialog>
   );
