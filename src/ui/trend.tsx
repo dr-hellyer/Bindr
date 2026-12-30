@@ -47,20 +47,20 @@ function Periods({ points, say }: { points: { day: string; value: number }[]; sa
   );
 }
 
-/** What a binder's cards are worth, which opens to how that has changed. */
-export function BinderValue({ slots }: { slots: Slot[] }) {
+/** What the cards in a binder or stack are worth, which opens to how that has changed. */
+export function HeldValue({ slots, where }: { slots: Slot[]; where: 'binder' | 'stack' }) {
   const [open, setOpen] = useState(false);
   const sum = total(slots.map((s) => slotPrice(s, (k) => byKey.get(k))));
   if (!slots.length) return null;
   return (
     <details class="options value binder-value" onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary><span class="worth"><b>{sum.text}</b> across {slots.length.toLocaleString()} card{slots.length === 1 ? '' : 's'}{sum.missing > 0 && `, ${sum.missing.toLocaleString()} without a price`}</span></summary>
-      {open && <div class="inside"><BinderTrend slots={slots} /></div>}
+      {open && <div class="inside"><HeldTrend slots={slots} where={where} /></div>}
     </details>
   );
 }
 
-function BinderTrend({ slots }: { slots: Slot[] }) {
+function HeldTrend({ slots, where }: { slots: Slot[]; where: string }) {
   const [points, setPoints] = useState<{ day: string; value: number }[] | null | 'failed'>(null), [done, setDone] = useState(0), [again, setAgain] = useState(0);
   const count = new Map<string, number>(); let fixed = 0;
   for (const s of slots) {
@@ -82,7 +82,7 @@ function BinderTrend({ slots }: { slots: Slot[] }) {
   return (
     <section class="trend" aria-label="Price history">
       <Periods points={points} say={(n) => money({ amount: n, currency: state.currency })} />
-      <p class="hint">What the cards in this binder now were worth on each day.</p>
+      <p class="hint">What the cards in this {where} now were worth on each day.</p>
     </section>
   );
 }

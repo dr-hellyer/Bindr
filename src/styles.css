@@ -530,3 +530,4 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .either.four { grid-template-columns: repeat(4, 1fr); display: grid; } .trend { margin: 0 0 18px; } .trend .change { margin-top: 14px; } .trend .up { color: #1c7a4c; } .trend .down { color: var(--red); } .trend.wait { min-height: 250px; display: grid; place-items: center; color: var(--soft); }
 .enlarge { position: relative; } .enlarge .best { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 4.5% / 3.3%; }
 .binder-value { margin: 0 0 6px; } .goal + .binder-value { margin-top: 10px; } .binder-value .trend { margin: 4px 0 6px; } .binder-value .trend .chart + .hint { margin-top: 12px; }
+.binder-value + .stack-add { margin-top: 14px; }

@@ -7,6 +7,7 @@ import { AddTo } from './binders';
 import { CardImage, PriceTag, setName, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
 import { NoteBox } from './note';
+import { HeldValue } from './trend';
 import { Picker } from './picker';
 import type { OpenPage } from './places';
 
@@ -74,7 +75,7 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
   const [note, setNote] = useState<Note | null>(null);
   useEffect(() => { if (spot !== undefined) document.querySelector('.stack li.here')?.scrollIntoView({ block: 'center' }); }, [spot]);
   const edit = (f: (x: Stack) => void) => update((s) => f(s.stacks.find((x) => x.id === stack.id)!));
-  const sum = stackWorth([stack]), n = size(stack);
+  const n = size(stack);
   const price = (s: Slot) => slotPrice(s, (k) => byKey.get(k))?.amount ?? -1;
   const words = plain(text).split(/\s+/).filter(Boolean);
   const list = stack.items.map((i, at) => ({ ...i, at })).filter(({ slot }) => {
@@ -96,7 +97,7 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
     <main class="screen">
       <header class="top"><button class="back" onClick={back} aria-label="All stacks">‹</button><h1>{stack.name}</h1>
         <button class="btn quiet small" onClick={() => setEditing(true)}>Edit</button></header>
-      {n > 0 && <p class="worth"><b>{sum.text}</b> across {plural(n, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
+      <HeldValue where="stack" slots={stack.items.flatMap(({ slot, count }) => Array<Slot>(count).fill(slot))} />
       <div class="row stack-add"><button class="btn" onClick={() => { update((s) => { s.target = stack.id; }); scan(); }}>Scan cards in</button>
         <button class="btn quiet" onClick={() => setAdding(true)}>Pick a card</button></div>
       {!n && <p class="hint">Nothing here yet. Lay cards out side by side and scan them all at once, or show the camera one at a time.</p>}
