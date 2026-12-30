@@ -27,14 +27,25 @@ const NOTHING: View = { cards: [], width: 1, height: 1 };
 /** A page scanned earlier, with what the scanner said then. */
 interface Sample { name: string; photo: string; width: number; height: number; cards: (Omit<Seen, 'matches'> & { matches: { key: string; sim: number }[] })[] }
 
+type Mode = 'off' | 'live' | 'photo';
+/**
+ * What was being scanned when another tab was opened, to come back to it. The
+ * camera itself is off meanwhile. `cards`: the card list then, as a view refers to cards by place.
+ */
+let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[] } | null = null;
+
 export function Scan({ openPage }: { openPage: (binder: string, page: number) => void }) {
   const [, bump] = useState(0);
   const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null);
-  const [mode, setMode] = useState<'off' | 'live' | 'photo'>('off');
-  const [photo, setPhoto] = useState<ImageBitmap | null>(null);
+  const [back] = useState(left);
+  /** a photo's cards are still good, unless the languages changed */
+  const same = back?.mode === 'photo' && back.view.cards.length > 0 && back.cards === cards;
+  const [mode, setMode] = useState<Mode>(back?.sample && !same ? 'off' : back?.mode ?? 'off');
+  const [photo, setPhoto] = useState<ImageBitmap | null>(back?.photo ?? null);
+  const seenPhoto = useRef(same ? back!.photo : null);
   const [camError, setCamError] = useState('');
-  const [view, setView] = useState<View>(NOTHING);
-  const [fixes, setFixes] = useState<Map<number, Fix>>(new Map());
+  const [view, setView] = useState<View>(same ? back!.view : NOTHING);
+  const [fixes, setFixes] = useState<Map<number, Fix>>(same ? back!.fixes : new Map());
   const [open, setOpen] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
   /** The single card being shown, if it isn't a page. It stays after the card leaves the picture. */
@@ -51,12 +62,16 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
   const [toast, setToast] = useState<{ text: string; go?: () => void } | null>(null);
   const [torch, setTorch] = useState<boolean | null>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
-  const [sample, setSample] = useState<Sample | null>(null);
+  const [sample, setSample] = useState<Sample | null>(back?.sample ?? null);
+  left = { mode, photo, sample, view, fixes, cards };
   useEffect(() => { if (PAGE) fetch(file('samples/scans.json')).then((r) => r.json()).then(setSamples, () => {}); }, []);
   const status = scanner.status;
 
   useEffect(() => { scanner.onStatus = () => bump((n) => n + 1); return () => { scanner.onStatus = () => {}; }; }, []);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
+
+  // a change of languages stops the scanner: start it again if it is needed
+  useEffect(() => { if (status.state === 'idle' && (mode === 'live' || (mode === 'photo' && !sample))) scanner.start(); }, [mode, sample, status.state]);
 
   // the camera
   useEffect(() => {
@@ -103,6 +118,8 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
 
   useEffect(() => {
     if (mode !== 'photo' || !photo || sample || status.state !== 'ready') return;
+    const known = seenPhoto.current === photo; seenPhoto.current = null;
+    if (known) return;
     let off = false;
     setView(NOTHING); setFixes(new Map());
     createImageBitmap(photo).then((b) => scanner.scan(b, true)).then((s) => {
