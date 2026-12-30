@@ -3,6 +3,7 @@ import { byDex, byKey, languageName, loaded, nameOf, plain, sets, species, type 
 import { held, state, update } from '../store';
 import { CardSheet, type OpenPage } from './places';
 import { SetView, Sets } from './sets';
+import { Artists, ArtistView } from './artists';
 import { CardImage, DexImage, Options, setName, Sheet } from './bits';
 
 export function ownedCards(): Map<string, number> {
@@ -13,14 +14,18 @@ export function ownedCards(): Map<string, number> {
 
 const photosOf = () => new Map(state.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((s) => (s?.card && s.photo ? [[s.card, s.photo] as const] : [])));
 
-export function Pokedex({ openPage, set, setSet }: { openPage: OpenPage; /** the set being looked at */ set: string | null; setSet: (id: string | null) => void }) {
+export const BY = 'by:';
+export function Pokedex({ openPage, set, setSet }: { openPage: OpenPage; /** the set being looked at, or "by:" and an artist */ set: string | null; setSet: (id: string | null) => void }) {
+  if (set?.startsWith(BY)) return <ArtistView key={set} name={set.slice(BY.length)} back={() => setSet(null)} openPage={openPage} />;
   if (set && sets.some((s) => s.id === set)) return <SetView id={set} back={() => setSet(null)} openPage={openPage} />;
-  return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><Sets by={<By />} open={(id) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); }} /></main> : <ByPokemon openPage={openPage} />;
+  const open = (id: string) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); };
+  if (state.dexBy === 'artists') return <main class="screen"><header class="top"><h1>Pokédex</h1></header><Artists by={<By />} open={(name) => open(BY + name)} /></main>;
+  return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><Sets by={<By />} open={open} /></main> : <ByPokemon openPage={openPage} />;
 }
 
 const By = () => (
-  <div class="either by" role="radiogroup" aria-label="Track">
-    {([['pokemon', 'Pokémon'], ['sets', 'Sets']] as const).map(([v, text]) => <button role="radio" aria-checked={state.dexBy === v} class={state.dexBy === v ? 'on' : ''}
+  <div class="either three by" role="radiogroup" aria-label="Track">
+    {([['pokemon', 'Pokémon'], ['sets', 'Sets'], ['artists', 'Artists']] as const).map(([v, text]) => <button role="radio" aria-checked={state.dexBy === v} class={state.dexBy === v ? 'on' : ''}
       onClick={() => update((s) => { s.dexBy = v; })}>{text}</button>)}</div>
 );
 

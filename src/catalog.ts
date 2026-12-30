@@ -4,7 +4,7 @@ export interface Variant { id: string; label: string }
 export interface Card {
   i: number; key: string; set: number; name: string; number: string;
   rarity: string | null; picture: string; dex: number[]; variants: Variant[];
-  language: string; /** the name as printed, when that isn't English */ printed?: string;
+  language: string; /** the name as printed, when that isn't English */ printed?: string; artists: string[];
 }
 export interface CardSet { language: string; id: string; name: string; date: string; count: number }
 export interface Species {
@@ -15,6 +15,8 @@ export interface Species {
 export let cards: Card[] = [];
 export let sets: CardSet[] = [];
 export let species: Species[] = [];
+/** everyone who drew a loaded card */
+export let artists: string[] = [];
 export const nameOf = (dex: number | null): string | undefined => species.find((s) => s.dex === dex)?.name;
 export const byKey = new Map<string, Card>();
 export const byDex = new Map<number, Card[]>();
@@ -68,17 +70,18 @@ export async function loadCatalog(languages: string[]): Promise<void> {
     loaded.push({ language, from: cards.length });
     for (const [id, name, date, count] of d.sets) sets.push({ language, id, name, date, count });
     const copies: Variant[] = d.variants.map(([id, name, finish]: string[]) => ({ id, label: variantLabel(id, name, finish) }));
-    for (const [s, id, name, number, rarity, picture, dex, vs, printed] of d.cards) {
+    d.cards.forEach(([s, id, name, number, rarity, picture, dex, vs, printed]: any[], n: number) => {
       const set = firstSet + s;
       const card: Card = {
         i: cards.length, key: `${sets[set].id}/${id}`, set, name, number, rarity: d.rarities[rarity], picture, dex,
-        variants: vs.map((v: number) => copies[v]), language, printed,
+        variants: vs.map((v: number) => copies[v]), language, printed, artists: [d.by?.[n] ?? -1].flat().filter((a: number) => a >= 0).map((a: number) => d.artists[a]),
       };
       cards.push(card);
       byKey.set(card.key, card);
       for (const x of dex) { const list = byDex.get(x); if (list) list.push(card); else byDex.set(x, [card]); }
-    }
+    });
   });
+  artists = [...new Set(packs.flatMap((d) => (d.artists ?? []) as string[]))];
   hay = cards.map((c) => plain(`${c.name} ${c.printed ?? ''} ${c.number} ${sets[c.set].name}`));
 }
 

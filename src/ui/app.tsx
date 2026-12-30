@@ -10,7 +10,7 @@ import { adopt, isNew, languagesInUse, parseState, photosUsed, state, update, us
 import { Binders } from './binders';
 import { leaveHello } from './hello';
 import { Home } from './home';
-import { Pokedex } from './pokedex';
+import { BY, Pokedex } from './pokedex';
 import { Scan } from './scan';
 import { Settings } from './settings';
 import { Tour, toured } from './tour';
@@ -39,6 +39,10 @@ export function App() {
   const [ready, setReady] = useState<true | false | string>(false);
   const [tab, setTab] = useState<Tab | null>(null);
   const [set, setSet] = useState<string | null>(null);
+  useEffect(() => {
+    const show = (e: Event) => { setSet(BY + (e as CustomEvent<string>).detail); setTab('pokedex'); scrollTo(0, 0); };
+    addEventListener('artist', show); return () => removeEventListener('artist', show);
+  }, []);
   const [tour, setTour] = useState(() => !toured());
   const [seen, setSeen] = useState(false);
   useEffect(() => { if (ready !== false) leaveHello(ready === true).then(() => setSeen(true)); }, [ready]);

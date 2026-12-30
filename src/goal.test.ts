@@ -2,8 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadCatalog, sets } from './catalog';
-import { cards } from './catalog';
-import { find, follow, progress, read, setGoal } from './goal';
+import { artists, cards } from './catalog';
+import { artistGoal, find, follow, progress, read, setGoal } from './goal';
 import { inMaster } from './ui/sets';
 import { spotFor } from './order';
 import type { Binder, Goal } from './store';
@@ -52,7 +52,7 @@ describe('goals in plain words', () => {
     expect(ask('master set of Jungle').items.length).toBeGreaterThan(64);
   });
   it('says what it did not understand, and asks for more when there is nothing to go on', () => {
-    expect(read({ text: 'fire types drawn by Arita' }).unknown).toEqual(['drawn', 'arita']);
+    expect(read({ text: 'fire types drawn by Nobody' }).unknown).toEqual(['nobody']);
     expect(read({ text: 'all my cards' }).empty).toBe(true); expect(read({ text: '' }).empty).toBe(true);
   });
 });
@@ -99,4 +99,25 @@ describe('completing a set', () => {
     expect(b.pages[0].slots.slice(0, 2).map((s) => s!.want)).toEqual(['english/jungle/1', 'english/jungle/1']);
     expect(progress(b, items)).toMatchObject({ have: 0, absent: [], stale: 0 });
   });
+  it('knows who drew a card', () => {
+    const g = ask('every Yuka Morii card');
+    expect(g.r.unknown).toEqual([]);
+    expect(g.items.length).toBeGreaterThan(100);
+    expect(g.items.every((i) => i.card!.artists.includes('Yuka Morii') && i.card!.language === 'english')).toBe(true);
+    const p = ask('Pikachu cards illustrated by Atsuko Nishida or Mitsuhiro Arita');
+    expect(p.r.unknown).toEqual([]);
+    expect(p.items.length).toBeGreaterThan(5);
+    expect(p.items.every((i) => i.card!.dex.includes(25) && i.card!.artists.some((a) => /Nishida|Arita/.test(a)))).toBe(true);
+    expect(read({ text: 'fire types drawn by Arita' }).include.artists).toEqual(['Mitsuhiro Arita']);
+    expect(ask('Charizard, not by 5ban Graphics').items.some((i) => i.card!.artists.includes('5ban Graphics'))).toBe(false);
+  });
+  it('finds exactly one artist’s cards for every artist', () => {
+    const wrong: string[] = [];
+    for (const language of ['english', '']) {
+      const count = new Map<string, number>();
+      for (const c of cards) if ((!language || c.language === language) && !/World Championships Deck/.test(sets[c.set].name)) for (const a of c.artists) count.set(a, (count.get(a) ?? 0) + 1);
+      for (const a of artists) { const g = artistGoal(a, language), r = read(g), n = find(r, g).items; if (r.unknown.length || r.include.artists.join() !== a || n.length !== (count.get(a) ?? 0)) wrong.push(`${a} ${n.length} ${count.get(a)} ${r.unknown} ${r.include.artists}`); }
+    }
+    expect(wrong).toEqual([]);
+  }, 60000);
 });

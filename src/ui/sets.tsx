@@ -1,11 +1,11 @@
-import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
 import { byKey, cards, languageName, languageTag, loaded, plain, sets, type Card, type CardSet } from '../catalog';
 import { find, follow, read, setGoal, type Item } from '../goal';
 import { slotPrice, total } from '../prices';
-import { held, state, update } from '../store';
+import { held, state, update, type Goal } from '../store';
 import { NewBinder } from './binders';
-import { CardImage, Options } from './bits';
+import { CardImage, Options, setName } from './bits';
 import { CardSheet, type OpenPage } from './places';
 
 /** Every card held, as "key" and "key finish", and a scan's picture of it. */
@@ -18,8 +18,9 @@ export function holdings() {
   return { own, photos };
 }
 const has = (own: Set<string>, i: Item) => own.has(i.variant ? `${i.card!.key} ${i.variant}` : i.card!.key);
-const itemsOf = (set: CardSet, each: 'card' | 'finish') => { const g = setGoal(set, each); return find(read(g), g).items; };
-const isDeck = (s: CardSet) => /World Championships Deck/.test(s.name);
+/** Pictures drawn at once: some artists have two thousand cards. */
+const MOST = 240;
+export const isDeck = (s: CardSet) => /World Championships Deck/.test(s.name);
 
 const Each = () => (
   <div class="either" role="radiogroup" aria-label="What makes a set complete">
@@ -78,11 +79,20 @@ export function Sets({ by, open }: { /** the switch to Pokémon */ by: Component
 /** What a master set asks of a card; the same as setGoal's. */
 export const inMaster = (c: Card) => { const v = c.variants.filter((x) => !/stamp/i.test(x.label)); return (v.length ? v : c.variants.slice(0, 1)).map((x) => x.id); };
 
-/** One set: which of its cards are held, and what the rest would cost. */
+/** One set. */
 export function SetView({ id, back, openPage }: { id: string; back: () => void; openPage: OpenPage }) {
-  const set = sets.find((s) => s.id === id)!, each = state.setEach;
+  const set = sets.find((s) => s.id === id)!;
+  return <Checklist title={set.name} goal={setGoal(set, state.setEach)} mine={(g) => g.set === id} kind="set" back={back} openPage={openPage} options={<Each />} now={[state.setEach === 'card' ? 'Every card' : 'Master set']} />;
+}
+
+/** Everything a goal asks for: which cards are held, and what the rest would cost. */
+export function Checklist({ title, goal, mine, kind, back, openPage, options, now }: {
+  title: string; goal: Goal; /** is this the goal of a binder made for it? */ mine: (g: Goal) => boolean; kind: 'set' | 'artist'; back: () => void; openPage: OpenPage; options?: ComponentChildren; now: string[];
+}) {
   const { own, photos } = useMemo(holdings, [state, loaded]);
-  const items = useMemo(() => itemsOf(set, each), [id, each, loaded]);
+  const items = useMemo(() => find(read(goal), goal).items, [goal.text, goal.each, loaded]);
+  const [most, setMost] = useState(MOST);
+  useEffect(() => setMost(MOST), [goal.text]);
   const [only, setOnly] = useState<'all' | 'have' | 'missing'>('all');
   const [card, setCard] = useState<Card | null>(null);
   const [making, setMaking] = useState(false);
@@ -94,32 +104,33 @@ export function SetView({ id, back, openPage }: { id: string; back: () => void; 
   const absent = items.filter((i) => !has(own, i)), have = items.length - absent.length;
   const cost = total(absent.map((i) => slotPrice({ card: i.card!.key, variant: i.variant ?? i.card!.variants[0].id }, (k) => byKey.get(k))));
   const shown = tiles.filter(([, t]) => only === 'all' || (only === 'have' ? t.have > 0 : t.have < t.all));
-  const binder = state.binders.find((b) => b.goal?.set === id);
+  const binder = state.binders.find((b) => b.goal && mine(b.goal));
   /** the first finish of the open card that is still to find */
   const lacks = card && absent.find((i) => i.card === card), need = lacks ? lacks.variant ?? card.variants[0].id : null;
   return (
     <main class="screen">
-      <header class="top"><button class="back" onClick={back} aria-label="All sets">‹</button><h1>{set.name}</h1><span class="tally"><b>{have}</b> of {items.length}</span></header>
-      <div class="bar"><i style={{ width: `${(have / items.length) * 100}%` }} /></div>
-      <p class="count">{absent.length ? <>{absent.length} to find{cost.missing < absent.length && <>, about <b>{cost.text}</b> today{cost.missing > 0 && ` (${cost.missing} without a price)`}</>}</> : 'Complete!'}</p>
-      <Options id="set" now={[each === 'card' ? 'Every card' : 'Master set', only === 'all' ? 'All' : only === 'have' ? 'Have' : 'Missing']}>
-      <Each />
+      <header class="top"><button class="back" onClick={back} aria-label={kind === 'set' ? 'All sets' : 'All artists'}>‹</button><h1>{title}</h1><span class="tally"><b>{have}</b> of {items.length}</span></header>
+      <div class="bar"><i style={{ width: `${(have / (items.length || 1)) * 100}%` }} /></div>
+      <p class="count">{!items.length ? 'No cards in this language.' : absent.length ? <>{absent.length.toLocaleString()} to find{cost.missing < absent.length && <>, about <b>{cost.text}</b> today{cost.missing > 0 && ` (${cost.missing} without a price)`}</>}</> : 'Complete!'}</p>
+      <Options id={kind} now={[...now, only === 'all' ? 'All' : only === 'have' ? 'Have' : 'Missing']}>
+      {options}
       <div class="either three" role="radiogroup" aria-label="Show">
         {([['all', 'All'], ['have', 'Have'], ['missing', 'Missing']] as const).map(([v, text]) => <button role="radio" aria-checked={only === v} class={only === v ? 'on' : ''} onClick={() => setOnly(v)}>{text}</button>)}</div>
       </Options>
       {binder ? <button class="btn quiet wide" onClick={() => openPage(binder.id, 0)}>Open {binder.name}</button>
-        : <button class="btn wide" onClick={() => setMaking(true)}>Make a binder for this set</button>}
+        : items.length > 0 && <button class="btn wide" onClick={() => setMaking(true)}>{kind === 'set' ? 'Make a binder for this set' : 'Make a binder for this artist'}</button>}
       {!shown.length && <p class="count">{only === 'have' ? 'None yet. Cards appear here as you save them to a binder.' : 'Nothing is missing.'}</p>}
       <div class="pick-grid set-grid">
-        {shown.map(([c, t]) => <button key={c.key} onClick={() => setCard(c)} aria-label={`${c.name} ${c.number}, ${t.have ? `have ${t.all > 1 ? `${t.have} of ${t.all}` : 'it'}` : 'missing'}`}>
+        {shown.slice(0, most).map(([c, t]) => <button key={c.key} onClick={() => setCard(c)} aria-label={`${c.name} ${c.number}, ${t.have ? `have ${t.all > 1 ? `${t.have} of ${t.all}` : 'it'}` : 'missing'}`}>
           <CardImage card={c} dim={!t.have} photo={photos.get(c.key)} />
           {t.all > 1 && <em class={`times${t.have === t.all ? '' : ' part'}`}>{t.have}/{t.all}</em>}
-          <b>{c.name}</b><small>{c.number}</small></button>)}
+          <b>{c.name}</b><small>{kind === 'set' ? c.number : `${setName(c)} · ${c.number}`}</small></button>)}
       </div>
+      {shown.length > most && <button class="btn quiet wide" onClick={() => setMost(most + MOST)}>Show more ({(shown.length - most).toLocaleString()} left)</button>}
       {card && <CardSheet card={card} list={shown.map(([c]) => c)} show={setCard} photo={photos.get(card.key)} need={need} openPage={openPage} close={() => setCard(null)} />}
-      {making && <NewBinder name={set.name} note={`Adds a grey placeholder for each of the ${items.length} ${each === 'card' ? 'cards' : 'copies in the master set'}. Cards in your other binders stay where they are.`}
+      {making && <NewBinder name={title} note={`Adds a grey placeholder for each of the ${items.length.toLocaleString()} ${goal.each === 'finish' ? 'copies in the master set' : 'cards'}. Cards in your other binders stay where they are.`}
         close={() => setMaking(false)} done={(b) => {
-          update((s) => { const x = s.binders.find((y) => y.id === b)!; x.goal = setGoal(set, each); follow(x, items); });
+          update((s) => { const x = s.binders.find((y) => y.id === b)!; x.goal = goal; follow(x, items); });
           setMaking(false); openPage(b, 0);
         }} />}
     </main>

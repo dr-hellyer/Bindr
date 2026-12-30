@@ -20,8 +20,8 @@ const intern = () => {
 };
 mkdirSync('public/data', { recursive: true });
 for (const { id: catalog } of read('index.json').catalogs) {
-  const rarities = intern(), variants = intern();
-  const sets = [], cards = [];
+  const rarities = intern(), variants = intern(), artists = intern();
+  const sets = [], cards = [], by = []; // by: who drew each card, one number, several, or none
   for (const s of read(`sets/${catalog}.json`).sets) {
     const set = read(`sets/${s.id}.json`);
     const si = sets.length;
@@ -39,9 +39,11 @@ for (const { id: catalog } of read('index.json').catalogs) {
         kept.map((v) => variants.id([v.id, v.name ?? '', v.finish ?? ''])),
         ...(c.name !== english ? [c.name] : []),
       ]);
+      const drew = [...new Set((c.artists ?? []).map((a) => artists.id(a.name)))];
+      by.push(drew.length > 1 ? drew : drew[0] ?? -1);
     }
   }
-  writeFileSync(`public/data/${catalog}.json`, JSON.stringify({ sets, rarities: rarities.list, variants: variants.list, cards }));
+  writeFileSync(`public/data/${catalog}.json`, JSON.stringify({ sets, rarities: rarities.list, variants: variants.list, cards, artists: artists.list, by }));
   console.log(`${catalog}: ${sets.length} sets, ${cards.length} cards`);
 }
 writeFileSync('public/data/species.json', JSON.stringify(read('pokemon.json').species.map((s) => [s.dex, s.name, s.generation])));

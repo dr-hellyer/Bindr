@@ -4,6 +4,7 @@ import { byKey, languageName, nameOf, sets, type Card } from '../catalog';
 import { places } from '../places';
 import { state, type Slot } from '../store';
 import { BigPicture, CardImage, CheckPrice, FindCard, Finishes, PriceLinks, PriceTag, setName } from './bits';
+import { showArtist } from './artists';
 import { Places, type OpenPage } from './places';
 
 type Tab = 'yours' | 'prices' | 'info';
@@ -21,7 +22,7 @@ export function CardPage({ title, sub, card, slot, photo, change, need, start = 
   useEffect(() => { ref.current?.scrollTo(0, 0); }, [card?.key, slot]);
   const variant = card ? slot.variant ?? card.variants[0].id : '', m = slot.manual;
   const own = card ? new Set(places(state, (s) => s.card === card.key).map((p) => p.slot.variant ?? card.variants[0].id)) : new Set<string>();
-  const info: [string, ComponentChildren][] = card ? [['Set', setName(card)], ['Number', card.number], ['Rarity', card.rarity], ['Printed name', card.printed],
+  const info: [string, ComponentChildren][] = card ? [['Set', setName(card)], ['Number', card.number], ['Rarity', card.rarity], ['Artist', card.artists.length > 0 && card.artists.map((a) => <button class="text-btn artist" onClick={() => showArtist(a)}>{a}</button>)], ['Printed name', card.printed],
     ['Pokémon', card.dex.map((d) => `${nameOf(d)} (${String(d).padStart(4, '0')})`).join(', ')], ['Language', languageName(card.language)],
     ['Released', sets[card.set].date && new Date(`${sets[card.set].date.padEnd(10, '-01')}T12:00`).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })]]
     : m ? [['Language', m.language], ['Set', m.set || 'Not given'], ['Number', m.number || 'Not given']] : [];

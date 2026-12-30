@@ -1,6 +1,6 @@
 // Reads a collecting goal written in plain words ("every English ghost type
 // from generations I and II, no promos") and finds the cards it asks for.
-import { byKey, cards, LANGUAGES, languageName, loaded, plain, sets, species, type Card, type CardSet, type Species } from './catalog';
+import { artists, byKey, cards, LANGUAGES, languageName, loaded, plain, sets, species, type Card, type CardSet, type Species } from './catalog';
 import { dexOf } from './order';
 import { plan, type Binder, type Goal, type Slot } from './store';
 
@@ -9,7 +9,7 @@ export type Order = 'dex' | 'date';
 
 interface Filter {
   types: string[]; gens: number[]; dex: number[]; range: [number, number] | null; status: string[]; regions: string[];
-  sets: string[]; rarities: RegExp[]; names: RegExp[]; finishes: ((label: string) => boolean)[]; from: string; to: string; promo: boolean; decks: boolean;
+  sets: string[]; rarities: RegExp[]; names: RegExp[]; finishes: ((label: string) => boolean)[]; from: string; to: string; promo: boolean; decks: boolean; artists: string[];
 }
 export interface Reading {
   include: Filter; exclude: Filter; languages: string[]; each: Each; order: Order;
@@ -48,11 +48,11 @@ const FINISH: [RegExp, (l: string) => boolean, string][] = [
   [/poke ?ball (?:pattern|foil|holo)s?/, (l) => /Poké Ball/i.test(l), 'Poké Ball pattern'], [/master ?ball (?:pattern|foil|holo)s?/, (l) => /Master Ball/i.test(l), 'Master Ball pattern'],
   [/cosmos(?: holo)?s?/, (l) => /cosmos/i.test(l), 'cosmos holo'], [/stamped|stamps?/, (l) => /stamp/i.test(l), 'stamped'], [/holo(?:foil|graphic)?s?\b/, (l) => /holo/i.test(l) && !/reverse/i.test(l), 'holo'],
 ];
-const FILLER = new Set(('a an and or the of in on to for from with by at as is are be it its that this these those i im my me we want wants would like need collect collecting collection collector get got have having '
+const FILLER = new Set(('illustrated illustration illustrations illustrator drawn painted art artwork artist a an and or the of in on to for from with by at as is are be it its that this these those i im my me we want wants would like need collect collecting collection collector get got have having '
   + 'every all each any single possible ever made printed print prints printing printings version versions variant variants variation variations copy copies card cards pokemon pokemons mons type types typed set sets '
   + 'binder binders goal trying try complete completed full whole entire please only just also both plus era cards. tcg trading game species ones one them their there which who whose was were released made order ordered sorted sort generation generations gen').split(' '));
 
-const blank = (): Filter => ({ types: [], gens: [], dex: [], range: null, status: [], regions: [], sets: [], rarities: [], names: [], finishes: [], from: '', to: '', promo: false, decks: false });
+const blank = (): Filter => ({ types: [], gens: [], dex: [], range: null, status: [], regions: [], sets: [], rarities: [], names: [], finishes: [], from: '', to: '', promo: false, decks: false, artists: [] });
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const tidy = (s: string) => plain(s).replace(/[’‘`]/g, "'").replace(/[“”]/g, '"').replace(/&/g, ' and ').replace(/[–—]/g, '-').replace(/\s+/g, ' ');
 const list = (a: string[], and = 'and') => (a.length < 2 ? a.join() : `${a.slice(0, -1).join(', ')} ${and} ${a.at(-1)}`);
@@ -60,6 +60,10 @@ const list = (a: string[], and = 'and') => (a.length < 2 ? a.join() : `${a.slice
 /** The goal of completing one set: each card once, or every finish but stamped copies. */
 export const setGoal = (s: CardSet, each: 'card' | 'finish'): Goal =>
   ({ text: `${each === 'finish' ? 'Master set of' : 'Every card in'} ${s.name}${s.language === 'english' ? '' : ` (${languageName(s.language)})`}`, set: s.id, each, order: 'date' });
+
+/** The goal of every card one person drew. No language: all that are loaded. */
+export const artistGoal = (name: string, language: string): Goal =>
+  ({ text: `Every ${language ? `${languageName(language)} ` : ''}card by ${name}${language ? '' : ', in every language'}`, order: 'date' });
 
 export function read(goal: Pick<Goal, 'text'> & Partial<Goal>): Reading {
   const set = goal.set && sets.find((s) => s.id === goal.set);
@@ -94,6 +98,14 @@ export function read(goal: Pick<Goal, 'text'> & Partial<Goal>): Reading {
   const names = [...species].sort((a, b) => b.name.length - a.name.length);
   const parse = (): { f: Filter; words: string[] } => {
     const f = blank(), words: string[] = [];
+    // who drew it; a name of one word, such as "match", needs "by" before it
+    for (const a of [...artists].sort((p, q) => q.length - p.length)) {
+      const n = tidy(a).trim();
+      if (text.includes(n)) take(new RegExp(`(?<![\\w'])(?:by |artists? |illustrators? )${n.includes(' ') ? '?' : ''}${esc(n)}(?:'s)?(?![\\w'])`), () => { f.artists.push(a); });
+    }
+    // or a surname: "drawn by Arita"
+    take(/\b(?:by|artist|illustrator) ([\w'-]+)/, (m) => { const some = artists.filter((a) => tidy(a).trim().endsWith(` ${m[1].replace(/'s$/, '')}`)); if (!some.length) return false; f.artists.push(...some); });
+    if (f.artists.length) words.push(`illustrated by ${list(f.artists, 'or')}`);
     take(/"([^"]+)"/, (m) => { f.names.push(new RegExp(esc(m[1].trim()), 'i')); words.push(`“${m[1].trim()}” in the name`); });
     take(/\bworld championships?(?: decks?)?(?: cards?)?\b/, () => { f.decks = true; words.push('World Championships decks'); });
     take(/\b(?:the )?original 1(?:50|51)\b/, () => { f.gens.push(1); });
@@ -172,8 +184,8 @@ export function read(goal: Pick<Goal, 'text'> & Partial<Goal>): Reading {
   said.push(`${list(languages.map((l) => languageName(l)))} cards`, ...yes.words);
   if (no.words.length) said.push(`not ${list(no.words, 'or')}`);
   const unknown = [...new Set(left.replace(/[^a-z0-9' -]/g, ' ').split(/\s+/).map((w) => w.replace(/^['-]+|['-]+$/g, '')).filter((w) => w.length > 1 && !FILLER.has(w)))];
-  const f = yes.f, asks = (x: Filter) => !!(x.types.length || x.gens.length || x.dex.length || x.range || x.status.length || x.regions.length || x.sets.length || x.rarities.length || x.names.length || x.finishes.length || x.from || x.to || x.promo || x.decks);
-  const bySet = f.sets.length > 0 && !pokemonIn(f);
+  const f = yes.f, asks = (x: Filter) => !!(x.types.length || x.gens.length || x.dex.length || x.range || x.status.length || x.regions.length || x.sets.length || x.rarities.length || x.names.length || x.finishes.length || x.from || x.to || x.promo || x.decks || x.artists.length);
+  const bySet = (f.sets.length > 0 || f.artists.length > 0) && !pokemonIn(f);
   return { include: f, exclude: no.f, languages, each: goal.each ?? each, order: goal.order ?? order ?? (bySet ? 'date' : 'dex'), said, unknown, empty: !asks(f) && each !== 'pokemon' };
 }
 
@@ -211,6 +223,7 @@ export function find(r: Reading, goal: Partial<Goal>): Found {
     if (f.regions.length && !f.regions.includes(form) || form && x.regions.includes(form) && !x.dex.length) continue;
     if (f.rarities.length && !f.rarities.some((q) => q.test(c.rarity ?? '')) || x.rarities.some((q) => q.test(c.rarity ?? ''))) continue;
     if (f.names.length && !f.names.some((q) => q.test(c.name)) || x.names.some((q) => q.test(c.name))) continue;
+    if (f.artists.length && !f.artists.some((a) => c.artists.includes(a)) || x.artists.some((a) => c.artists.includes(a))) continue;
     if (f.promo && !promo(c) || x.promo && promo(c)) continue;
     let who = c.dex.map((d) => byNumber.get(d)!).filter(Boolean);
     if (r.each === 'pokemon' && !who.length) continue;
