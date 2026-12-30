@@ -34,6 +34,9 @@ export function DexImage({ dex, kind, missing }: { dex: number; kind: 'sprite' |
 }
 
 /** The card's own picture, else the one cut from the person's scan. */
+/** Which size to load for the space there is. The widths are given as less than they are, so that a phone's fine screen gets the next one up. */
+const sharp = (id: string) => ([[240, 180], [480, 420], [960, 840]] as const).map(([w, as]) => `${picture(id, w)} ${as}w`).join(', ');
+
 export function CardImage({ card, dim, photo, name, dex = card?.dex[0] }: { card?: Card; dim?: boolean; photo?: string; name?: string; /** drawn when there is no picture of the card */ dex?: number | null }) {
   const id = card?.picture ?? '', known = pictures.has(id) || !!(id && picture(id));
   const mine = usePhoto(known ? undefined : photo);
@@ -42,7 +45,7 @@ export function CardImage({ card, dim, photo, name, dex = card?.dex[0] }: { card
       {!mine && !known && dex && <DexImage dex={dex} kind="picture" missing={dim} />}
       {!mine && <span class="art-name">{card?.name ?? name}<small>{card?.number}</small></span>}
       {pictures.has(id) && <i style={pictures.get(id)} />}
-      {mine ? <img src={mine} alt="" /> : id && picture(id) && <img src={picture(id)} alt="" crossOrigin="anonymous" loading="lazy" decoding="async"
+      {mine ? <img src={mine} alt="" /> : id && picture(id) && <img key={id} src={picture(id)} srcSet={sharp(id)} sizes="auto, 34vw" alt="" crossOrigin="anonymous" loading="lazy" decoding="async"
         onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}
     </span>
   );
@@ -53,7 +56,8 @@ export function BigPicture({ card, photo }: { card: Card; photo?: string }) {
   const [open, setOpen] = useState(false);
   if (!pictures.has(card.picture) && !picture(card.picture) && !photo) return <CardImage card={card} />;
   return (
-    <><button class="enlarge" aria-label={`${card.name}, full screen`} onClick={() => setOpen(true)}><CardImage card={card} photo={photo} /></button>
+    <><button class="enlarge" aria-label={`${card.name}, full screen`} onClick={() => setOpen(true)}><CardImage card={card} photo={photo} />
+      {!pictures.has(card.picture) && picture(card.picture) && <img class="best" key={card.picture} src={picture(card.picture, 960)} alt="" crossOrigin="anonymous" decoding="async" onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = 'none'; }} />}</button>
       {open && <FullScreen card={card} photo={photo} close={() => setOpen(false)} />}</>
   );
 }

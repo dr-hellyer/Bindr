@@ -29,6 +29,7 @@ export function Settings({ showTour, back }: { showTour: () => void; back: () =>
       <div class="form">
         <label>Price source<select value={state.source} onChange={(e) => { const v = e.currentTarget.value as Source; update((s) => { s.source = v; }); }}>
           <option value="tcgplayer">TCGplayer market price</option><option value="cardmarket">Cardmarket trend</option></select></label>
+        <p class="hint">TCGplayer has no prices for Chinese or European cards, so those always come from Cardmarket.</p>
         <label>Currency<select value={state.currency} onChange={(e) => { const v = e.currentTarget.value; update((s) => { s.currency = v; }); }}>
           {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY'].map((c) => <option>{c}</option>)}</select></label>
         <label>Check prices on<select value={state.check} onChange={(e) => { const v = e.currentTarget.value as typeof state.check; update((s) => { s.check = v; }); }}>

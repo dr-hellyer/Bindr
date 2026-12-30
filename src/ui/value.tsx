@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
-import { history, over, type Day } from '../history';
+import { history, over } from '../history';
 import { convert, money, NATIVE } from '../prices';
 import { state } from '../store';
 import { Paid } from './note';
@@ -27,7 +27,7 @@ export function Value({ children }: { /** the total and what it covers */ childr
         {days.length < 2 ? <p class="hint">Bindr started noting what your cards are worth on {date(days[0].day)}. Open it on another day and the change shows here.</p> : <>
           <div class="either three" role="radiogroup" aria-label="Period">{PERIODS.map(([text], i) => <button role="radio" aria-checked={i === period} class={i === period ? 'on' : ''} onClick={() => setPeriod(i)}>{text}</button>)}</div>
           <p class="change"><b>{what(o.change)}</b> {when}{mixed && ', binders and stacks together'}</p>
-          <Chart key={period} days={o.some} source={source} say={say} />
+          <Chart key={period} days={o.some.map((d) => ({ day: d.day, value: d.value[source], more: `${d.cards.toLocaleString()} card${d.cards === 1 ? '' : 's'}` }))} say={say} />
           <dl class="why"><dt>Prices going up or down</dt><dd>{signed(o.prices, say)}</dd><dt>Cards added or removed</dt><dd>{signed(o.added, say)}</dd></dl></>}
         <Paid />
       </div>}
@@ -35,16 +35,17 @@ export function Value({ children }: { /** the total and what it covers */ childr
   );
 }
 const signed = (n: number, say: (n: number) => string) => (Math.abs(n) < 0.005 ? say(0) : `${n > 0 ? '+' : '−'}${say(Math.abs(n))}`);
-const Arrow = ({ up }: { up: boolean }) => <i class={`arrow ${up ? 'up' : 'down'}`} aria-hidden="true">{up ? '▲' : '▼'}</i>;
+export const Arrow = ({ up }: { up: boolean }) => <i class={`arrow ${up ? 'up' : 'down'}`} aria-hidden="true">{up ? '▲' : '▼'}</i>;
 
 const W = 320, H = 120;
+export interface Point { day: string; value: number; /** said beside the day's value */ more?: string }
 /** One line over real dates, so a week away takes up a week. Touch it to read a day. */
-function Chart({ days, source, say }: { days: Day[]; source: 0 | 1; say: (n: number) => string }) {
+export function Chart({ days, say }: { days: Point[]; say: (n: number) => string }) {
   const [at, setAt] = useState<number | null>(null);
-  const v = days.map((d) => d.value[source]), t = days.map((d) => Date.parse(d.day));
+  const v = days.map((d) => d.value), t = days.map((d) => Date.parse(d.day));
   const low = Math.min(...v), high = Math.max(...v), flat = high - low < 0.005;
   const x = (i: number) => ((t[i] - t[0]) / (t[t.length - 1] - t[0] || 1)) * W, y = (n: number) => (flat ? H / 2 : H - ((n - low) / (high - low)) * H);
-  const i = at ?? days.length - 1, pct = (x(i) / W) * 100;
+  const years = days[0].day.slice(0, 4) !== days[days.length - 1].day.slice(0, 4), i = at ?? days.length - 1, pct = (x(i) / W) * 100;
   const point = (e: PointerEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect(), to = ((e.clientX - r.left) / r.width) * W;
     setAt(t.reduce((best, _, j) => (Math.abs(x(j) - to) < Math.abs(x(best) - to) ? j : best), 0));
@@ -52,7 +53,7 @@ function Chart({ days, source, say }: { days: Day[]; source: 0 | 1; say: (n: num
   const key = (e: KeyboardEvent) => { const by = e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : 0; if (by) { e.preventDefault(); setAt(Math.max(0, Math.min(days.length - 1, i + by))); } };
   return (
     <figure class="chart">
-      <p class="reading" aria-live="polite"><b>{say(v[i])}</b> {date(days[i].day, true)} · {days[i].cards.toLocaleString()} card{days[i].cards === 1 ? '' : 's'}</p>
+      <p class="reading" aria-live="polite"><b>{say(v[i])}</b> {date(days[i].day, true)}{days[i].more && ` · ${days[i].more}`}</p>
       <div class="plot" tabIndex={0} role="slider" aria-label="Day" aria-valuemin={0} aria-valuemax={days.length - 1} aria-valuenow={i} aria-valuetext={`${date(days[i].day, true)}, ${say(v[i])}`}
         onPointerDown={point} onPointerMove={point} onPointerLeave={() => setAt(null)} onKeyDown={key} onBlur={() => setAt(null)}>
         <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
@@ -62,7 +63,7 @@ function Chart({ days, source, say }: { days: Day[]; source: 0 | 1; say: (n: num
         {at !== null && <i class="cross" style={{ left: `${pct}%` }} />}
         <i class="dot" style={{ left: `${pct}%`, top: `${(y(v[i]) / H) * 100}%` }} />
       </div>
-      <figcaption><span>{date(days[0].day)}</span><span>{date(days[days.length - 1].day)}</span></figcaption>
+      <figcaption><span>{date(days[0].day, years)}</span><span>{date(days[days.length - 1].day, years)}</span></figcaption>
     </figure>
   );
 }

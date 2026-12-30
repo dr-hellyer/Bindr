@@ -26,10 +26,9 @@ const TABS: [Tab, string, string][] = [
 /** The test page's pictures, and on a first visit its sample binders. */
 let extras: Promise<void> | undefined;
 const loadExtras = () => (extras ??= !PAGE ? Promise.resolve() : (async () => {
-  const { cols, rows, ids } = await (await fetch(file('pics/list.json'))).json();
-  const sheet = new URL(file('pics/sheet.webp'), location.href).href;
-  (ids as string[]).forEach((id, i) => pictures.set(id,
-    `background:url("${sheet}") ${(i % cols) / (cols - 1) * 100}% ${Math.floor(i / cols) / (rows - 1) * 100}% / ${cols * 100}% ${rows * 100}%`));
+  const [{ ids, sizes }, all] = await Promise.all([fetch(file('pics/list.json')).then((r) => r.json()), fetch(file('pics/all.bin')).then((r) => r.arrayBuffer())]);
+  let at = 0;
+  (ids as string[]).forEach((id, i) => pictures.set(id, `background:url("${URL.createObjectURL(new Blob([all.slice(at, at += sizes[i])], { type: 'image/avif' }))}") center / cover`));
   if (isNew) { adopt(parseState(await (await fetch(file('samples/binders.json'))).text())); markSaved(null); /* samples need no backup */ }
 })().catch(() => {}));
 

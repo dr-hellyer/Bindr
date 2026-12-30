@@ -16,12 +16,13 @@ export let priceError = false;
 export const onPrices = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
 export const changed = () => listeners.forEach((f) => f());
 
-async function cached(url: string): Promise<any> {
+async function cached(url: string, /** a missing file means there is none */ maybe = false): Promise<any> {
   const store = await Promise.resolve().then(() => globalThis.caches?.open('bindr-prices')).catch(() => undefined);
   const hit = await store?.match(url);
   if (hit && Date.now() - Number(hit.headers.get('x-at')) < FRESH) return hit.json();
   try {
     const res = await fetch(url);
+    if (maybe && res.status === 404) return null;
     if (!res.ok) throw new Error(String(res.status));
     const text = await res.text();
     store?.put(url, new Response(text, { headers: { 'x-at': String(Date.now()) } })).catch(() => {});
@@ -30,6 +31,19 @@ async function cached(url: string): Promise<any> {
     if (hit) return hit.json(); // yesterday's price beats none
     throw e;
   }
+}
+
+/** One copy's price on each day there was one, from the feed's daily history. Null if it never had any. */
+export interface Trend { source: Source; points: { day: string; value: number }[] }
+export async function trendOf(card: Card, variant: string): Promise<Trend | null> {
+  const set = sets[card.set].id;
+  const d = await cached(`${HOST}/history/${set}/${encodeURIComponent(card.key.slice(set.length + 1))}.json`, true);
+  const first = sourceOf(card);
+  for (const source of [first, first === 'tcgplayer' ? 'cardmarket' : 'tcgplayer'] as Source[]) {
+    const points = ((d?.copies?.[variant]?.[source] ?? []) as (number | null)[]).flatMap((value, i) => (value === null ? [] : [{ day: d.days[i] as string, value }]));
+    if (points.length > 1) return { source, points };
+  }
+  return null;
 }
 
 /** The test page's own prices: { set: { card: { copy: [tcgplayer, cardmarket] } } }. */
@@ -84,14 +98,17 @@ export function convert(amount: number, from: string, to = state.currency): { am
 
 export interface Price { amount: number; currency: string }
 
+/** TCGplayer sells English and Japanese cards only: the rest are priced by Cardmarket, whichever is chosen. */
+export const sourceOf = (card: Card): Source => (card.language === 'english' || card.language === 'japanese' ? state.source : 'cardmarket');
+
 /** null: no price for that copy. undefined: still on its way. */
 export function priceOf(card: Card, variant: string): Price | null | undefined {
   const set = sets[card.set].id;
   need(set);
   const prices = got.get(set);
   if (!prices) return priceError ? null : undefined;
-  const p = prices[card.key.slice(set.length + 1)]?.[variant]?.[state.source]?.price;
-  return p === undefined ? null : convert(p, NATIVE[state.source]);
+  const from = sourceOf(card), p = prices[card.key.slice(set.length + 1)]?.[variant]?.[from]?.price;
+  return p === undefined ? null : convert(p, NATIVE[from]);
 }
 
 export function slotPrice(slot: Slot | null, find: (key: string) => Card | undefined): Price | null | undefined {
@@ -107,7 +124,10 @@ export function rawPrices(card: Card, variant: string): [tcgplayer: number | nul
   const prices = got.get(set);
   if (!prices || !rates) return undefined;
   const p = prices[card.key.slice(set.length + 1)]?.[variant];
-  return [p?.tcgplayer?.price ?? null, p?.cardmarket?.price ?? null];
+  const europe = p?.cardmarket?.price ?? null;
+  if (card.language === 'english' || card.language === 'japanese') return [p?.tcgplayer?.price ?? null, europe];
+  const c = europe === null ? null : convert(europe, NATIVE.cardmarket, NATIVE.tcgplayer);
+  return [c && c.currency === NATIVE.tcgplayer ? c.amount : null, europe];
 }
 
 export const money = (p: Price) => new Intl.NumberFormat(undefined, {
