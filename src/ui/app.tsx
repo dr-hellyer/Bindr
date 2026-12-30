@@ -36,7 +36,7 @@ export function App() {
   const [ready, setReady] = useState<true | false | string>(false);
   const [tab, setTab] = useState<Tab>('scan');
   const [tour, setTour] = useState(() => !toured());
-  const [open, setOpen] = useState<{ binder: string; page: number } | null>(null);
+  const [open, setOpen] = useState<{ binder: string; page: number; at?: number } | null>(null);
   useEffect(() => { if (!isNew) dropUnused(photosUsed(state)); }, []);
   useEffect(() => onPrices(() => bump((n) => n + 1)), []);
   useEffect(() => {
@@ -45,7 +45,7 @@ export function App() {
     return () => { off = true; };
   }, [languages]);
 
-  const openPage = (binder: string, page: number) => { setOpen({ binder, page }); setTab('binders'); };
+  const openPage = (binder: string, page: number, at?: number) => { setOpen({ binder, page, at }); setTab('binders'); };
   if (ready !== true) return (
     <main class="wait">{ready
       ? <><p>{ready}</p><button class="btn" onClick={() => location.reload()}>Try again</button></>

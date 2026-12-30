@@ -373,3 +373,20 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .remind small { display: block; margin-top: 2px; font-size: 14.5px; color: var(--ink); }
 .remind > div { display: flex; gap: 8px; }
 .remind .btn { min-height: 44px; } .remind .btn:first-child { flex: 1; } .remind .quiet { background: #fff; }
+.places { margin: 0 0 14px; } .places h3 { margin: 0 0 8px; font: 600 16px/1.3 Fredoka, Barlow, sans-serif; }
+.places ul { display: grid; gap: 6px; }
+.places li button { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 10px; background: #fff4c9; box-shadow: inset 0 0 0 2px var(--gold); }
+.places em { order: 2; font: 500 14px/1.2 "Barlow Condensed", sans-serif; text-align: right; max-width: 90px; }
+.places small { display: block; } .places .about small { color: var(--ink); }
+.map { order: 3; flex: none; display: grid; gap: 2px; }
+.map i { width: 6px; height: 8px; border-radius: 1px; background: #d9cb90; } .map i.on { background: var(--red); }
+.look-up { margin-bottom: 14px; }
+.found-cards li button { background: #fff; box-shadow: 0 0 0 1px var(--pocket), 0 3px 10px rgba(20,35,79,.08); display: grid; grid-template-columns: 46px 1fr auto; gap: 2px 12px; }
+.found-cards .thumb { grid-row: 1 / 3; } .found-cards .thumb .art-name { display: none; }
+.found-cards .who-is { grid-column: 2; min-width: 0; } .found-cards .about { grid-column: 2; }
+.found-cards .about b, .found-cards .about small { display: inline; font-size: 14.5px; color: var(--accent); } .found-cards .about { display: block; } .found-cards .about b::after { content: ", "; } 
+.found-cards .map { grid-column: 3; grid-row: 1 / 3; align-self: center; } .found-cards .map i { background: var(--line); } .found-cards .map i.on { background: var(--red); }
+.pocket.here .art { outline: 4px solid var(--gold); outline-offset: 0; animation: here 1s ease-in-out 3; }
+@keyframes here { 50% { outline-offset: 5px; } }
+@media (prefers-reduced-motion: reduce) { .pocket.here .art { animation: none; } }
+.found-cards .about small { text-transform: lowercase; }

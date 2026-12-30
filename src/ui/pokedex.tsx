@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'preact/hooks';
 import { byDex, byKey, languageName, loaded, nameOf, plain, sets, species, type Card } from '../catalog';
 import { state, update } from '../store';
+import { CardSheet, type OpenPage } from './places';
 import { SetView, Sets } from './sets';
 import { CardImage, DexImage, setName, Sheet } from './bits';
 
@@ -12,10 +13,10 @@ export function ownedCards(): Map<string, number> {
 
 const photosOf = () => new Map(state.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((s) => (s?.card && s.photo ? [[s.card, s.photo] as const] : [])));
 
-export function Pokedex({ openPage }: { openPage: (binder: string, page: number) => void }) {
+export function Pokedex({ openPage }: { openPage: OpenPage }) {
   const [set, setSet] = useState<string | null>(null);
   if (set && sets.some((s) => s.id === set)) return <SetView id={set} back={() => setSet(null)} openPage={openPage} />;
-  return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><By /><Sets open={(id) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); }} /></main> : <ByPokemon />;
+  return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><By /><Sets open={(id) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); }} /></main> : <ByPokemon openPage={openPage} />;
 }
 
 const By = () => (
@@ -24,7 +25,7 @@ const By = () => (
       onClick={() => update((s) => { s.dexBy = v; })}>{text}</button>)}</div>
 );
 
-function ByPokemon() {
+function ByPokemon({ openPage }: { openPage: OpenPage }) {
   const owned = useMemo(ownedCards, [state]);
   const [language, setLanguage] = useState('');
   const have = useMemo(() => {
@@ -37,6 +38,7 @@ function ByPokemon() {
   const [only, setOnly] = useState<'all' | 'have' | 'missing'>('all');
   const cardsOf = (dex: number) => (byDex.get(dex) ?? []).filter((c) => !language || c.language === language);
   const [open, setOpen] = useState<number | null>(null);
+  const [card, setCard] = useState<Card | null>(null);
   const look = state.dexLook;
   const list = species.filter((s) => (!gen || s.gen === gen) && (only === 'all' || (only === 'have') === have.has(s.dex))
     && (!text || plain(s.name).includes(plain(text)) || String(s.dex) === text));
@@ -64,7 +66,7 @@ function ByPokemon() {
             <button aria-expanded={open === s.dex} onClick={() => setOpen(open === s.dex ? null : s.dex)}>
               {look !== 'name' && <DexImage dex={s.dex} kind={look} missing={!n} />}
               <span class="no">{String(s.dex).padStart(4, '0')}</span><b>{s.name}</b><small>{n} / {all} cards</small><span class="caret">›</span></button>
-            {open === s.dex && <EveryCard cards={cardsOf(s.dex)} owned={owned} />}
+            {open === s.dex && <EveryCard cards={cardsOf(s.dex)} owned={owned} show={setCard} />}
           </li>); })}
       </ul> : <ul class={`dex-grid ${look}`}>
         {list.map((s) => { const n = have.get(s.dex) ?? 0; return (
@@ -75,18 +77,19 @@ function ByPokemon() {
       </ul>}
       {state.dexView === 'grid' && open !== null && <Sheet key={open} title={nameOf(open)!} close={() => setOpen(null)}>
         <p class="count">{have.get(open) ?? 0} of {cardsOf(open).length} cards</p>
-        <EveryCard cards={cardsOf(open)} owned={owned} /></Sheet>}
+        <EveryCard cards={cardsOf(open)} owned={owned} show={setCard} /></Sheet>}
+      {card && <CardSheet key={card.key} card={card} photo={photosOf().get(card.key)} need={owned.has(card.key) ? null : card.variants[0].id} openPage={openPage} close={() => setCard(null)} />}
     </main>
   );
 }
 
-function EveryCard({ cards, owned }: { cards: Card[]; owned: Map<string, number> }) {
+function EveryCard({ cards, owned, show }: { cards: Card[]; owned: Map<string, number>; show: (c: Card) => void }) {
   const photos = useMemo(photosOf, [state]);
   if (!cards.length) return <p class="count">No card shows this Pokémon.</p>;
   return (
     <div class="pick-grid tight">
       {cards.map((c) => { const n = owned.get(c.key) ?? 0; return (
-        <span key={c.key}><CardImage card={c} dim={!n} photo={photos.get(c.key)} />{n > 1 && <em class="times">×{n}</em>}<small>{setName(c)} · {c.number}</small></span>); })}
+        <button key={c.key} onClick={() => show(c)} aria-label={`${c.name}, ${setName(c)}, ${n ? 'have it' : 'missing'}`}><CardImage card={c} dim={!n} photo={photos.get(c.key)} />{n > 1 && <em class="times">×{n}</em>}<small>{setName(c)} · {c.number}</small></button>); })}
     </div>
   );
 }

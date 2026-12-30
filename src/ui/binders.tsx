@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { byKey, nameOf, type Card } from '../catalog';
 import { dexOf, spotFor } from '../order';
 import { slotPrice, total } from '../prices';
@@ -8,11 +8,13 @@ import { GoalBox } from './goal';
 import { Swipe } from './swipe';
 import { CardImage, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { keepPhotos } from '../photos';
+import { spotIn } from '../places';
+import { LookUp } from './places';
 import { ask } from './ask';
 import { BackupReminder } from './backup';
 import { Picker } from './picker';
 
-type Open = { binder: string; page: number } | null;
+type Open = { binder: string; page: number; /** a pocket to point out */ at?: number } | null;
 const slotsOf = (b: Binder) => b.pages.flatMap((p) => p.slots).filter((s): s is Slot => !!s && !s.missing);
 const toFind = (b: Binder) => b.pages.reduce((n, p) => n + p.slots.filter((s) => s?.missing).length, 0);
 const worth = (slots: (Slot | null)[]) => total(slots.filter((s) => s && !s.missing).map((s) => slotPrice(s, (k) => byKey.get(k))));
@@ -172,16 +174,10 @@ export function AddTo({ card, slot, photo, start, close, done }: {
 export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => void }) {
   const [adding, setAdding] = useState(false);
   const binder = open && state.binders.find((b) => b.id === open.binder);
-  if (binder) return <BinderView key={binder.id} binder={binder} page={Math.min(open!.page, binder.pages.length)}
+  if (binder) return <BinderView key={binder.id} binder={binder} page={Math.min(open!.page, binder.pages.length)} spot={open!.at}
     go={(page) => setOpen({ binder: binder.id, page })} back={() => setOpen(null)} />;
   const all = state.binders.flatMap(slotsOf), sum = worth(all);
-  return (
-    <main class="screen">
-      <header class="top"><h1>Binders</h1><button class="btn small" onClick={() => setAdding(true)}>New binder</button></header>
-      <BackupReminder />
-      {all.length > 0 && <p class="worth"><b>{sum.text}</b> across {plural(all.length, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
-      {!state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>
-        <button class="btn" onClick={() => setAdding(true)}>New binder</button></div>}
+  const shelf = (
       <ul class="shelf">
         {state.binders.map((b) => { const s = slotsOf(b); return (
           <li><button onClick={() => setOpen({ binder: b.id, page: 0 })}>
@@ -192,6 +188,15 @@ export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => v
             <span class="price">{s.length ? worth(s).text : ''}</span>
           </button></li>); })}
       </ul>
+  );
+  return (
+    <main class="screen">
+      <header class="top"><h1>Binders</h1><button class="btn small" onClick={() => setAdding(true)}>New binder</button></header>
+      <BackupReminder />
+      {all.length > 0 && <p class="worth"><b>{sum.text}</b> across {plural(all.length, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
+      {!state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>
+        <button class="btn" onClick={() => setAdding(true)}>New binder</button></div>}
+      {all.length > 0 ? <LookUp openPage={(binder, page, at) => setOpen({ binder, page, at })}>{shelf}</LookUp> : shelf}
       {adding && <NewBinder close={() => setAdding(false)} done={(id) => {
         update((s) => { const b = s.binders.find((x) => x.id === id)!; b.pages.push(emptyPage(b)); });
         setAdding(false); setOpen({ binder: id, page: 0 });
@@ -200,7 +205,8 @@ export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => v
   );
 }
 
-function BinderView({ binder, page, go, back }: { binder: Binder; page: number; go: (p: number) => void; back: () => void }) {
+function BinderView({ binder, page, spot, go, back }: { binder: Binder; page: number; spot?: number; go: (p: number) => void; back: () => void }) {
+  useEffect(() => { if (spot !== undefined) document.querySelector('.pocket.here')?.scrollIntoView({ block: 'center' }); }, [spot, page]);
   const [slotAt, setSlotAt] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
   const [moving, setMoving] = useState<{ page: number; at: number } | null>(null);
@@ -246,7 +252,7 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
         ? <button class="sleeve add-page" onClick={() => edit((b) => { b.pages.push(emptyPage(b)); })}><span>+</span>Add a page</button>
         : <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
           {binder.pages[n].slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined, want = s?.want ? byKey.get(s.want) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
-            <button class={`pocket${moving?.page === n && moving.at === i ? ' held' : ''}${s?.missing ? ' kept' : ''}`} onClick={() => tap(i)}
+            <button class={`pocket${n === page && i === spot ? ' here' : ''}${moving?.page === n && moving.at === i ? ' held' : ''}${s?.missing ? ' kept' : ''}`} onClick={() => tap(i)}
               aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s?.missing ? `Still to find${want || nameOf(dex(i)) ? `: ${want?.name ?? nameOf(dex(i))}` : ''}` : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
               {s ? <CardImage card={c ?? want} photo={s.photo} name={s.manual?.name ?? (s.missing ? nameOf(dex(i)) : undefined)} dex={c || want ? undefined : s.missing ? dex(i) : null} dim={s.missing} /> : <span class="art hole">+</span>}
               {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : s.missing ? <span class="need">Need {want?.name ?? nameOf(dex(i)) ?? 'this card'}{want && <><small>{setName(want)}{s.variant && `, ${want.variants.find((x) => x.id === s.variant)?.label}`}</small><PriceTag slot={{ card: want.key, variant: s.variant }} /></>}</span> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
@@ -257,7 +263,8 @@ function BinderView({ binder, page, go, back }: { binder: Binder; page: number; 
       {open && slotAt !== null && (
         <Sheet key={slotAt} title={card?.name ?? open.manual?.name ?? 'Still to find'} close={() => setSlotAt(null)}>
           {card ? <><div class="detail"><CardImage card={card} photo={open.photo} /><dl>
-              <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.printed && <><dt>Printed</dt><dd>{card.printed}</dd></>}{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
+              <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.printed && <><dt>Printed</dt><dd>{card.printed}</dd></>}{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}
+              <dt>Pocket</dt><dd>Page {page + 1}, {spotIn(binder, slotAt)}</dd></dl></div>
             {open.missing ? <p class="hint">This pocket is kept for a card you are still looking for.</p> : null}
             <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => put(slotAt, { ...open, variant })} />
             <PriceLinks card={card} variant={open.variant ?? ''} /></>

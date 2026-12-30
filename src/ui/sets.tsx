@@ -4,7 +4,8 @@ import { find, follow, read, setGoal, type Item } from '../goal';
 import { slotPrice, total } from '../prices';
 import { state, update } from '../store';
 import { NewBinder } from './binders';
-import { CardImage, FindCard, PriceLinks, PriceTag, Sheet } from './bits';
+import { CardImage } from './bits';
+import { CardSheet, type OpenPage } from './places';
 
 /** Every card held, as "key" and "key finish", and a scan's picture of it. */
 function holdings() {
@@ -72,7 +73,7 @@ export function Sets({ open }: { open: (set: string) => void }) {
 export const inMaster = (c: Card) => { const v = c.variants.filter((x) => !/stamp/i.test(x.label)); return (v.length ? v : c.variants.slice(0, 1)).map((x) => x.id); };
 
 /** One set: which of its cards are held, and what the rest would cost. */
-export function SetView({ id, back, openPage }: { id: string; back: () => void; openPage: (binder: string, page: number) => void }) {
+export function SetView({ id, back, openPage }: { id: string; back: () => void; openPage: OpenPage }) {
   const set = sets.find((s) => s.id === id)!, each = state.setEach;
   const { own, photos } = useMemo(holdings, [state, loaded]);
   const items = useMemo(() => itemsOf(set, each), [id, each, loaded]);
@@ -107,14 +108,7 @@ export function SetView({ id, back, openPage }: { id: string; back: () => void; 
           {t.all > 1 && <em class={`times${t.have === t.all ? '' : ' part'}`}>{t.have}/{t.all}</em>}
           <b>{c.name}</b><small>{c.number}</small></button>)}
       </div>
-      {card && <Sheet key={card.key} title={card.name} close={() => setCard(null)}>
-        <div class="detail"><CardImage card={card} photo={photos.get(card.key)} />
-          <dl><dt>Set</dt><dd>{set.name}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
-        <ul class="copies">{card.variants.map((v) => { const mine = own.has(`${card.key} ${v.id}`); return (
-          <li class={mine ? 'mine' : ''}><span>{v.label}{mine && <small>You have it</small>}</span><PriceTag slot={{ card: card.key, variant: v.id }} /></li>); })}</ul>
-        <PriceLinks card={card} variant={card.variants[0].id} />
-        {need && <FindCard card={card} variant={need} />}
-      </Sheet>}
+      {card && <CardSheet key={card.key} card={card} photo={photos.get(card.key)} need={need} openPage={openPage} close={() => setCard(null)} />}
       {making && <NewBinder name={set.name} note={`Adds a grey placeholder for each of the ${items.length} ${each === 'card' ? 'cards' : 'copies in the master set'}. Cards in your other binders stay where they are.`}
         close={() => setMaking(false)} done={(b) => {
           update((s) => { const x = s.binders.find((y) => y.id === b)!; x.goal = setGoal(set, each); follow(x, items); });

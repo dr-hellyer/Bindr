@@ -1,0 +1,60 @@
+import type { ComponentChildren } from 'preact';
+import { useMemo, useState } from 'preact/hooks';
+import { byKey, type Card } from '../catalog';
+import { lookUp, places, spotIn, type Place } from '../places';
+import { state } from '../store';
+import { CardImage, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
+
+/** Opens a binder at a page, pointing out a pocket if one is given. */
+export type OpenPage = (binder: string, page: number, at?: number) => void;
+
+const Row = ({ p, go, children }: { p: Place; go: () => void; children?: ComponentChildren }) => (
+  <li><button onClick={go}>{children}
+    <span class="about"><b>{p.binder.name}</b><small>Page {p.page + 1}, {spotIn(p.binder, p.at)}</small></span>
+    <span class="map" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${p.binder.cols}, 6px)` }}>
+      {Array.from({ length: p.binder.rows * p.binder.cols }, (_, i) => <i class={i === p.at ? 'on' : ''} />)}</span></button></li>
+);
+
+/** Where the copies of one card are. Nothing if none are held. */
+export function Places({ card, openPage }: { card: Card; openPage: OpenPage }) {
+  const list = useMemo(() => places(state.binders, (s) => s.card === card.key), [state, card]);
+  if (!list.length) return null;
+  return (
+    <section class="places" aria-label="Where it is"><h3>Where it is{list.length > 1 && ` (${list.length} copies)`}</h3>
+      <ul>{list.map((p) => { const v = card.variants.length > 1 && card.variants.find((x) => x.id === (p.slot.variant ?? card.variants[0].id)); return (
+        <Row p={p} go={() => openPage(p.binder.id, p.page, p.at)}>{v && <em>{v.label}</em>}</Row>); })}</ul></section>
+  );
+}
+
+/** Everything about one card: its finishes, which are held and where, and where to buy one that isn't. */
+export function CardSheet({ card, photo, need, openPage, close }: { card: Card; photo?: string; /** a finish still to find */ need: string | null; openPage: OpenPage; close: () => void }) {
+  const own = useMemo(() => new Set(places(state.binders, (s) => s.card === card.key).map((p) => p.slot.variant ?? card.variants[0].id)), [state, card]);
+  return (
+    <Sheet title={card.name} close={close}>
+      <div class="detail"><CardImage card={card} photo={photo} />
+        <dl><dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
+      <Places card={card} openPage={openPage} />
+      <ul class="copies">{card.variants.map((v) => <li class={own.has(v.id) ? 'mine' : ''}><span>{v.label}{own.has(v.id) && <small>You have it</small>}</span><PriceTag slot={{ card: card.key, variant: v.id }} /></li>)}</ul>
+      <PriceLinks card={card} variant={card.variants[0].id} />
+      {need && <FindCard card={card} variant={need} />}
+    </Sheet>
+  );
+}
+
+const MOST = 60;
+/** Search across every binder; what it is given shows while nothing is typed. */
+export function LookUp({ openPage, children }: { openPage: OpenPage; children: ComponentChildren }) {
+  const [text, setText] = useState('');
+  const list = useMemo(() => lookUp(state.binders, text), [state, text]);
+  return (
+    <>
+      <input type="search" class="look-up" placeholder="Find a card in your binders" aria-label="Find a card in your binders" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+      {!text.trim() ? children : !list.length ? <p class="count">None of your cards match that.</p> : <>
+        <p class="count" role="status">{list.length} {list.length === 1 ? 'card' : 'cards'}{list.length > MOST && `, showing the first ${MOST}. Type more to narrow it down.`}</p>
+        <section class="places found-cards"><ul>{list.slice(0, MOST).map((p) => { const c = byKey.get(p.slot.card ?? ''); return (
+          <Row p={p} go={() => openPage(p.binder.id, p.page, p.at)}>
+            <span class="thumb"><CardImage card={c} photo={p.slot.photo} name={p.slot.manual?.name} /></span>
+            <span class="who-is"><b>{c?.name ?? p.slot.manual?.name}</b><small>{c ? `${setName(c)} · ${c.number}${c.variants.length > 1 ? ` · ${c.variants.find((v) => v.id === p.slot.variant)?.label ?? c.variants[0].label}` : ''}` : p.slot.manual?.set}</small></span></Row>); })}</ul></section></>}
+    </>
+  );
+}

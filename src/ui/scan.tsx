@@ -15,6 +15,7 @@ import { AddTo, NewBinder, placeCard, WrongSize } from './binders';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { wanted } from './goal';
 import { Picker } from './picker';
+import { Places, type OpenPage } from './places';
 
 /** Below this the picture isn't a card we know (a foreign print, a card back, glare). */
 const SURE = 0.7;
@@ -34,7 +35,7 @@ type Mode = 'off' | 'live' | 'photo';
  */
 let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[] } | null = null;
 
-export function Scan({ openPage }: { openPage: (binder: string, page: number) => void }) {
+export function Scan({ openPage }: { openPage: OpenPage }) {
   const [, bump] = useState(0);
   const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [back] = useState(left);
@@ -395,6 +396,7 @@ export function Scan({ openPage }: { openPage: (binder: string, page: number) =>
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} close={() => setOpen(null)}>
         {openItem.card && <>
           <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
+          <Places card={openItem.card} openPage={openPage} />
           <Finishes card={openItem.card} value={openItem.slot!.variant!} change={(variant) => fix(openItem.c.id, { variant })} />
           <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}
         {replaces.map(({ b, spot }) => <button class="btn wide" onClick={async () => {
