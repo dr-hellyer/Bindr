@@ -10,7 +10,7 @@ import { BigPicture, CardImage, FindCard, Finishes, PriceLinks, PriceTag, setNam
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
-import { NewStack, size, StackList, StackView, stackWorth } from './stacks';
+import { NewStack, PickStack, Said, size, StackList, type Note, StackView, stackWorth } from './stacks';
 import { ask } from './ask';
 import { BackupReminder } from './backup';
 import { Picker } from './picker';
@@ -147,7 +147,7 @@ function PocketPicker({ binder, card, slot, close, put }: { binder: Binder; card
 
 /** Puts one scanned card into a binder, whatever else is on the page it was seen on. */
 export function AddTo({ card, slot, photo, start, not, close, done }: {
-  /** a stack it is being taken out of: only binders then */ not?: string;
+  /** a stack it is being taken out of */ not?: string;
   /** the binder, when it is already chosen */ start?: string;
   card: Card | null; slot: Slot; photo: Promise<Blob | undefined>; close: () => void; done: (text: string, binder: string, page: number) => void;
 }) {
@@ -171,9 +171,9 @@ export function AddTo({ card, slot, photo, start, not, close, done }: {
           <small>{spot.why === 'kept' ? `Replaces its placeholder, page ${spot.page + 1}` : spot.why === 'free' ? `First empty pocket, page ${spot.page + 1}` : 'Starts a new page'}{have > 0 && ` · you have ${have}`}</small></button>)}
         <button class={list.length ? 'btn quiet' : 'btn'} onClick={() => setMaking(true)}>New binder</button>
       </div>
-      {!not && <><h3 class="or-stack">Or a stack</h3><div class="choices">
+      <h3 class="or-stack">Or a stack</h3><div class="choices">
         {stacks.map((x) => <button class="btn quiet to" onClick={() => stackIt(x.id)}><b>{x.name}</b><small>{plural(size(x), 'card')}</small></button>)}
-        <button class="btn quiet" onClick={() => setStacking(true)}>New stack</button></div></>}
+        <button class="btn quiet" onClick={() => setStacking(true)}>New stack</button></div>
     </Sheet>
   );
 }
@@ -188,10 +188,10 @@ export function toStack(id: string, slots: Slot[]): string {
 
 export function Binders({ open, setOpen, scan }: { open: Open; setOpen: (o: Open) => void; scan: () => void }) {
   const [adding, setAdding] = useState(false);
+  const openPage: OpenPage = (id, page, at) => setOpen({ binder: id, page, at });
   const binder = open && state.binders.find((b) => b.id === open.binder);
   if (binder) return <BinderView key={binder.id} binder={binder} page={Math.min(open!.page, binder.pages.length)} spot={open!.at}
-    go={(page) => setOpen({ binder: binder.id, page })} back={() => setOpen(null)} />;
-  const openPage: OpenPage = (id, page, at) => setOpen({ binder: id, page, at });
+    go={(page) => setOpen({ binder: binder.id, page })} back={() => setOpen(null)} openPage={openPage} />;
   const stack = open && state.stacks.find((x) => x.id === open.binder);
   if (stack) return <StackView key={stack.id} stack={stack} spot={open!.at} back={() => { setOpen(null); update((s) => { s.shelf = 'stacks'; }); }} scan={scan} openPage={openPage} />;
   const stacks = state.shelf === 'stacks', any = held(state).length > 0;
@@ -230,11 +230,13 @@ export function Binders({ open, setOpen, scan }: { open: Open; setOpen: (o: Open
   );
 }
 
-function BinderView({ binder, page, spot, go, back }: { binder: Binder; page: number; spot?: number; go: (p: number) => void; back: () => void }) {
+function BinderView({ binder, page, spot, go, back, openPage }: { openPage: OpenPage; binder: Binder; page: number; spot?: number; go: (p: number) => void; back: () => void }) {
   useEffect(() => { if (spot !== undefined) document.querySelector('.pocket.here')?.scrollIntoView({ block: 'center' }); }, [spot, page]);
   const [slotAt, setSlotAt] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
   const [moving, setMoving] = useState<{ page: number; at: number } | null>(null);
+  const [stacking, setStacking] = useState<{ at: number; slot: Slot; /** where scans go: moving a card doesn't change that */ aim: string | null } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [planning, setPlanning] = useState(false);
   const [editing, setEditing] = useState(false);
   // one past the last page is the place to add another
@@ -259,6 +261,18 @@ function BinderView({ binder, page, spot, go, back }: { binder: Binder; page: nu
     if (picking !== null && b.pages[page].slots[at]?.missing) b.pages[page].slots[at] = null; // choosing again for this pocket
     plan(b, page, at, keys);
   }); setPicking(null); setPlanning(false); };
+  /** Out of its pocket and into a stack, with a way back. */
+  const stackIt = (id: string) => {
+    const { at, slot, aim } = stacking!, name = byKey.get(slot.card ?? '')?.name ?? slot.manual!.name;
+    const pocket = (s: typeof state) => s.binders.find((b) => b.id === binder.id)?.pages[page]?.slots;
+    update((s) => { pile(s.stacks.find((x) => x.id === id)!, [slot]); pocket(s)![at] = null; s.target = aim; });
+    setStacking(null);
+    setNote({ text: `Moved ${name} to ${state.stacks.find((x) => x.id === id)!.name}.`, go: () => openPage(id, 0), undo: () => update((s) => {
+      const slots = pocket(s), x = s.stacks.find((y) => y.id === id);
+      if (!slots || slots[at] || !x) return; // the pocket has been filled since
+      slots[at] = slot; pile(x, [slot], -1);
+    }) });
+  };
   return (
     <main class="screen">
       <header class="top"><button class="back" onClick={back} aria-label="All binders">‹</button><h1>{binder.name}</h1>
@@ -299,9 +313,12 @@ function BinderView({ binder, page, spot, go, back }: { binder: Binder; page: nu
           <div class="row">
             <button class="btn quiet" onClick={() => { setPicking(slotAt); setSlotAt(null); }}>Change card</button>
             <button class="btn quiet" onClick={() => { setMoving({ page, at: slotAt }); setSlotAt(null); }}>Move</button>
+            {!open.missing && (open.card || open.manual) && <button class="btn quiet" onClick={() => { setStacking({ at: slotAt, slot: open, aim: state.target }); setSlotAt(null); }}>Move to a stack</button>}
             <button class="btn quiet danger" onClick={() => { put(slotAt, null); setSlotAt(null); }}>Remove</button>
           </div>
         </Sheet>)}
+      {stacking && <PickStack name={byKey.get(stacking.slot.card ?? '')?.name ?? stacking.slot.manual!.name} close={() => setStacking(null)} done={stackIt} />}
+      <Said note={note} clear={() => setNote(null)} />
       {picking !== null && <Picker planning={!!slots[picking]?.want} plan={(keys) => keep(picking, keys)} dex={(() => { const s = slots[picking], d = s?.missing ? s.dex ?? dexOf(binder, page)(picking) : null; return nameOf(d) ? d : null; })()} close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.missing ? undefined : slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}
         remove={slots[picking] && !slots[picking]!.card && !slots[picking]!.manual ? () => { put(picking, null); setPicking(null); } : undefined} />}
       {editing && <Sheet title="Edit binder" close={() => setEditing(false)}>

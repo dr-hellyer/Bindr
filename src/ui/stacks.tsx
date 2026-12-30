@@ -26,6 +26,26 @@ export function NewStack({ close, done }: { close: () => void; done: (id: string
   );
 }
 
+/** Which stack a card should go to. */
+export function PickStack({ name, close, done }: { name: string; close: () => void; done: (id: string) => void }) {
+  const [making, setMaking] = useState(false);
+  if (making) return <NewStack close={() => setMaking(false)} done={done} />;
+  return (
+    <Sheet title={`Move ${name} to a stack`} close={close}>
+      <div class="choices">{state.stacks.map((x) => <button class="btn quiet to" onClick={() => done(x.id)}><b>{x.name}</b><small>{plural(size(x), 'card')}</small></button>)}
+        <button class={state.stacks.length ? 'btn quiet' : 'btn'} onClick={() => setMaking(true)}>New stack</button></div>
+    </Sheet>
+  );
+}
+
+export interface Note { text: string; go?: () => void; undo?: () => void }
+/** Says what was just done, for a few seconds. */
+export function Said({ note, clear }: { note: Note | null; clear: () => void }) {
+  useEffect(() => { if (!note) return; const t = setTimeout(clear, 7000); return () => clearTimeout(t); }, [note]);
+  return note && <div class="toast moved" role="status"><span>{note.text}</span>
+    {note.undo && <button class="text-btn" onClick={() => { note.undo!(); clear(); }}>Undo</button>}{note.go && <button class="text-btn" onClick={note.go}>View</button>}</div>;
+}
+
 export function StackList({ open }: { open: (id: string) => void }) {
   return (
     <ul class="shelf">{state.stacks.map((x) => { const n = size(x); return (
@@ -45,7 +65,8 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
   const [open, setOpen] = useState<Slot | null>(null);
-  const [moving, setMoving] = useState<Slot | null>(null);
+  const [moving, setMoving] = useState<{ slot: Slot; /** where scans go: moving a card doesn't change that */ aim: string | null } | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   useEffect(() => { if (spot !== undefined) document.querySelector('.stack li.here')?.scrollIntoView({ block: 'center' }); }, [spot]);
   const edit = (f: (x: Stack) => void) => update((s) => f(s.stacks.find((x) => x.id === stack.id)!));
   const sum = stackWorth([stack]), n = size(stack);
@@ -93,10 +114,14 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
             edit((x) => { pile(x, [open], -count); pile(x, [to], count); }); setOpen(to);
           }} /><PriceLinks card={card} variant={open.variant ?? ''} /></>}
         <div class="copies-row"><b>In this stack</b><Counter slot={open} count={count} /></div>
-        <button class="btn quiet wide" onClick={() => setMoving(open)}>Move one to a binder</button>
+        <button class="btn quiet wide" onClick={() => setMoving({ slot: open, aim: state.target })}>Move one to a binder or stack</button>
       </Sheet>}
-      {moving && <AddTo card={byKey.get(moving.card ?? '') ?? null} slot={moving} photo={Promise.resolve(undefined)} not={stack.id} close={() => setMoving(null)}
-        done={() => { edit((x) => pile(x, [moving], -1)); setMoving(null); setOpen(null); }} />}
+      {moving && <AddTo card={byKey.get(moving.slot.card ?? '') ?? null} slot={moving.slot} photo={Promise.resolve(undefined)} not={stack.id} close={() => setMoving(null)}
+        done={(text, id, page) => {
+          update((s) => { pile(s.stacks.find((x) => x.id === stack.id)!, [moving.slot], -1); s.target = moving.aim; });
+          setMoving(null); setOpen(null); setNote({ text, go: () => openPage(id, page) });
+        }} />}
+      <Said note={note} clear={() => setNote(null)} />
       {editing && <Sheet title="Edit stack" close={() => setEditing(false)}>
         <form class="form" onSubmit={(e) => { e.preventDefault(); const name = String(new FormData(e.currentTarget).get('name')).trim(); if (name) edit((x) => { x.name = name; }); setEditing(false); }}>
           <label>Name<input name="name" defaultValue={stack.name} required /></label><button class="btn">Save name</button></form>
