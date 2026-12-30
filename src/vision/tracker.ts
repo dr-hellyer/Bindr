@@ -75,18 +75,21 @@ export class Tracker {
   private forget(t: Track) { t.sum.fill(0); t.looks = 0; t.matches = []; t.read = undefined; }
 
   /**
-   * The cards worth reading now: any in doubt, then the least known, and
-   * placeholders last. None once all are known. One place goes to a card that
+   * The cards worth reading now: any in doubt, then the least known. None once
+   * all are known. A placeholder, in case it is a very pale card, waits for an
+   * idle moment (or is read last, when there is only one picture). One place goes to a card that
    * looks different from before, so a page turn is noticed even while other
    * cards are still being read.
    */
-  due(limit: number, now = 0): Track[] {
+  due(limit: number, now = 0, only = false): Track[] {
     const here = this.tracks.filter((t) => !t.missed);
-    const byNeed = here.filter((t) => t.doubt || !enough(t)).sort((a, b) => Number(b.doubt) - Number(a.doubt)
+    const byNeed = here.filter((t) => t.doubt || (!enough(t) && (only || !t.blank))).sort((a, b) => Number(b.doubt) - Number(a.doubt)
       || Number(a.blank) - Number(b.blank) || Math.min(a.looks, 3) - Math.min(b.looks, 3) || a.lastLook - b.lastLook);
     const known = here.filter((t) => t.looks && !t.blank).sort((a, b) => a.lastLook - b.lastLook);
-    let check = byNeed[0]?.doubt || (limit < 2 && byNeed.length && this.tick % 3) ? undefined : known.find((t) => changed(t));
-    if (!check && !byNeed.length && now - this.checked > RECHECK) check = known[0];
+    let check = byNeed[0]?.doubt || (limit < 2 && byNeed.length && this.tick % 3) ? undefined
+      // a shaking hand changes the view a little: don't let that take up every frame
+      : known.find((t) => changed(t, now - this.checked > RECHECK / 3 ? SAME_VIEW : 0.6));
+    if (!check && !byNeed.length && now - this.checked > RECHECK) check = here.find((t) => t.blank && !enough(t)) ?? known[0];
     if (check) this.checked = now;
     const spot = check ? [check] : [];
     return [...new Set([...spot, ...byNeed])].slice(0, limit);

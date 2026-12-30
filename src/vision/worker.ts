@@ -198,7 +198,7 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
   last = tracker;
 
   const t1 = performance.now();
-  const due = tracker.due(still ? 60 : budget, t1);
+  const due = tracker.due(still ? 60 : budget, t1, still);
   resting = !due.length;
   let reads = 0;
   const size = 3 * EYE * EYE;

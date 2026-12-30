@@ -167,8 +167,9 @@ describe('tracking', () => {
   it('reads placeholders last, and only once', () => {
     const t = new Tracker(); t.update([0, 1].map((i) => ({ score: 1, quad: box(i * 100, 0) })));
     const [p, c] = t.tracks; t.paper(p, true); expect(p.blank).toBe(true);
-    expect(t.due(2)).toEqual([c, p]);
-    t.look(p, unit(3)); expect(t.due(2)).toEqual([c]);
+    expect(t.due(2)).toEqual([c]); expect(t.due(2, 0, true)).toEqual([c, p]);
+    for (let i = 0; i < 6; i++) t.look(c, unit(0));
+    expect(t.due(2, 5000)).toEqual([p]); t.look(p, unit(3)); expect(t.due(2, 5100)).toEqual([]);
     t.paper(p, false); expect(p.blank).toBe(false); expect(t.due(2)).toContain(p); // a card was put in
   });
   it('doubts the old cards when a page with another layout appears', () => {
