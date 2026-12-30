@@ -9,6 +9,7 @@ import { Swipe } from './swipe';
 import { CardImage, PriceTag, setName, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
 import { ChooseCover, CoverArt } from './cover';
+import { NoteBox } from './note';
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
@@ -317,6 +318,10 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
           need={open.missing && card ? open.variant ?? card.variants[0].id : null} openPage={openPage} close={() => setSlotAt(null)}
           step={stepIn(filled, filled.findIndex(([n, i]) => n === page && i === slotAt), ([n, i]) => { if (n !== page) go(n); setSlotAt(i); })}>
           <p class="in-pocket">{binder.name}, page {page + 1}, {spotIn(binder, slotAt)}</p>
+          {!open.missing && (open.card || open.manual) && <NoteBox key={`${page} ${slotAt} ${open.card}`} slot={open} save={(was, note) => edit((b) => {
+            const s = b.pages[page]?.slots[slotAt]; if (!s || s.missing || s.card !== was.card || s.manual?.name !== was.manual?.name) return;
+            if (note) s.note = note; else delete s.note;
+          })} />}
           {open.missing && <p class="hint">This pocket is kept for a card you are still looking for.</p>}
           {open.want && <button class="btn wide gap" onClick={() => { put(slotAt, { card: open.want, variant: open.variant ?? card?.variants[0].id }); setSlotAt(null); }}>I have it now</button>}
           <div class="row">
@@ -328,7 +333,7 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
         </CardPage>)}
       {stacking && <PickStack name={byKey.get(stacking.slot.card ?? '')?.name ?? stacking.slot.manual!.name} close={() => setStacking(null)} done={stackIt} />}
       <Said note={note} clear={() => setNote(null)} />
-      {picking !== null && <Picker planning={!!slots[picking]?.want} plan={(keys) => keep(picking, keys)} dex={(() => { const s = slots[picking], d = s?.missing ? s.dex ?? dexOf(binder, page)(picking) : null; return nameOf(d) ? d : null; })()} close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.missing ? undefined : slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}
+      {picking !== null && <Picker planning={!!slots[picking]?.want} plan={(keys) => keep(picking, keys)} dex={(() => { const s = slots[picking], d = s?.missing ? s.dex ?? dexOf(binder, page)(picking) : null; return nameOf(d) ? d : null; })()} close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.missing ? undefined : slots[picking]?.photo; const note = slots[picking]?.note; put(picking, { ...s, ...(photo && { photo }), ...(note && { note }) }); setPicking(null); }}
         remove={slots[picking] && !slots[picking]!.card && !slots[picking]!.manual ? () => { put(picking, null); setPicking(null); } : undefined} />}
       {editing && <Sheet title="Edit binder" close={() => setEditing(false)}>
         <form class="form" onSubmit={(e) => { e.preventDefault(); const n = String(new FormData(e.currentTarget).get('name')).trim(); if (n) edit((b) => { b.name = n; }); setEditing(false); }}>

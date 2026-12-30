@@ -2,8 +2,9 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { loadCatalog } from './catalog';
+import { amount } from './ui/note';
 import { copies, lookUp, places, whereIn } from './places';
-import { pile, type Binder, type Holds, type Slot, type Stack } from './store';
+import { pile, rescanned, type Binder, type Holds, type Slot, type Stack } from './store';
 
 beforeAll(async () => {
   globalThis.fetch = (async (u: string) => ({ ok: true, json: async () => JSON.parse(readFileSync(`public/${String(u).replace(/^\//, '')}`, 'utf8')) })) as any;
@@ -37,4 +38,20 @@ it('counts cards in stacks', () => {
   const all = { binders, stacks: [bulk] }, found = places(all, (s) => s.card === zard.card);
   expect(said(found)).toEqual(['A page 2, row 2, column 1', 'B page 1, row 5, column 5', 'Bulk stack']); expect(copies(found)).toBe(3);
   pile(bulk, [rat], -1); expect(bulk.items[1].count).toBe(1); pile(bulk, [rat, zard], -1); expect(bulk.items).toEqual([]);
+});
+
+it('keeps a copy with a note apart, and finds it by the note', () => {
+  const x: Stack = { id: 's', name: 'S', items: [] }, noted: Slot = { ...zard, note: { condition: 'Near mint', paid: 40, currency: 'USD', text: 'Signed' } };
+  pile(x, [zard, zard, noted]);
+  expect(x.items.map((i) => i.count).sort()).toEqual([1, 2]);
+  expect(lookUp({ binders: [], stacks: [x] }, 'signed charizard').length).toBe(1);
+  pile(x, [noted], -1);
+  expect(x.items).toEqual([{ slot: zard, count: 2 }]);
+});
+it('keeps the note when a page is scanned again', () => {
+  const note = { text: 'Gift' };
+  expect(rescanned({ slots: [{ ...zard, note }, { ...zard, note }] }, { slots: [zard, { card: 'english/base-set/5' }] }).slots.map((s) => s?.note)).toEqual([note, undefined]);
+});
+it('reads amounts as people write them', () => {
+  expect(['12', '$1,200.50', '12,50', '1,200', '', 'abc'].map(amount)).toEqual([12, 1200.5, 12.5, 1200, undefined, undefined]);
 });

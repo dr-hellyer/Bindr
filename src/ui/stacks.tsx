@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'preact/hooks';
 import { byKey, plain } from '../catalog';
 import { slotPrice, total } from '../prices';
-import { addStack, pile, state, update, type Slot, type Stack } from '../store';
+import { addStack, pile, state, update, type Slot, type Stack, same } from '../store';
 import { ask } from './ask';
 import { AddTo } from './binders';
 import { CardImage, PriceTag, setName, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
+import { NoteBox } from './note';
 import { Picker } from './picker';
 import type { OpenPage } from './places';
 
@@ -57,6 +58,9 @@ export function StackList({ open, list = state.stacks }: { open: (id: string) =>
   );
 }
 
+/** Counts rows as one again once their notes are the same. */
+const together = (x: Stack) => { x.items = x.items.filter((i, n) => { const first = x.items.findIndex((y) => same(y.slot, i.slot)); if (first === n) return true; x.items[first].count += i.count; return false; }); };
+
 const SORTS = [['new', 'Newest first'], ['name', 'Name'], ['price', 'Price'], ['count', 'Most copies']] as const;
 
 export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack; /** a card to point out */ spot?: number; back: () => void; scan: () => void; openPage: OpenPage }) {
@@ -84,7 +88,7 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
     if (count === 1 && !(await ask(`Take ${nameOfSlot(slot)} out of ${stack.name}?`, 'Take out'))) return;
     edit((x) => pile(x, [slot], -1)); if (count === 1) setOpen(null);
   };
-  const card = byKey.get(open?.card ?? ''), count = open ? stack.items.find((i) => i.slot.card === open.card && i.slot.variant === open.variant && i.slot.manual?.name === open.manual?.name)?.count ?? 0 : 0;
+  const card = byKey.get(open?.card ?? ''), where = open ? stack.items.findIndex((i) => same(i.slot, open)) : -1, count = stack.items[where]?.count ?? 0;
   const Counter = ({ slot, count }: { slot: Slot; count: number }) => (
     <span class="counter"><button aria-label={`One less ${nameOfSlot(slot)}`} onClick={() => less(slot, count)}>−</button><b>{count}</b>
       <button aria-label={`One more ${nameOfSlot(slot)}`} onClick={() => edit((x) => pile(x, [slot]))}>+</button></span>);
@@ -101,19 +105,23 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
         <select class="full" aria-label="Order" value={sort} onChange={(e) => setSort(e.currentTarget.value as typeof sort)}>{SORTS.map(([v, t]) => <option value={v}>{t}</option>)}</select></div>}
       {words.length > 0 && !list.length && <p class="count">No card in this stack matches.</p>}
       <ul class="stack">{list.slice(0, show).map(({ slot, count, at }) => { const c = byKey.get(slot.card ?? ''), v = c && c.variants.length > 1 && c.variants.find((x) => x.id === slot.variant); return (
-        <li key={`${slot.card ?? slot.manual?.name} ${slot.variant}`} class={at === spot ? 'here' : ''}>
+        <li key={`${slot.card ?? slot.manual?.name} ${slot.variant} ${JSON.stringify(slot.note)}`} class={at === spot ? 'here' : ''}>
           <button class="who" onClick={() => setOpen(slot)}><span class="thumb"><CardImage card={c} name={slot.manual?.name} /></span>
-            <span><b>{nameOfSlot(slot)}</b><small>{c ? `${setName(c)} · ${c.number}` : slot.manual?.set}{v && ` · ${v.label}`}</small><PriceTag slot={slot} /></span></button>
+            <span><b>{nameOfSlot(slot)}</b><small>{c ? `${setName(c)} · ${c.number}` : slot.manual?.set}{v && ` · ${v.label}`}{slot.note?.condition && ` · ${slot.note.condition}`}</small><PriceTag slot={slot} /></span></button>
           <Counter slot={slot} count={count} /></li>); })}</ul>
       {list.length > show && <button class="btn quiet wide" onClick={() => setShow(show + 100)}>Show more</button>}
       {adding && <Picker close={() => setAdding(false)} pick={(slot) => { edit((x) => pile(x, [slot])); setAdding(false); }} />}
-      {open && count > 0 && !moving && <CardPage title={nameOfSlot(open)} sub={open.manual?.set} card={card ?? null} slot={open} openPage={openPage} close={() => setOpen(null)}
-        step={stepIn(list, list.findIndex((i) => i.slot.card === open.card && i.slot.variant === open.variant && i.slot.manual?.name === open.manual?.name), (i) => setOpen(i.slot))}
+      {open && count > 0 && !moving && <CardPage title={nameOfSlot(open)} sub={open.manual?.set} card={card ?? null} slot={open} openPage={openPage} close={() => { setOpen(null); edit(together); }}
+        step={stepIn(list, list.findIndex((i) => i.at === where), (i) => setOpen(i.slot))}
         change={(variant) => {
           const to = { ...open, variant }; if (variant === open.variant) return;
           edit((x) => { pile(x, [open], -count); pile(x, [to], count); }); setOpen(to);
         }}>
         <div class="copies-row"><b>In this stack</b><Counter slot={open} count={count} /></div>
+        <NoteBox key={where} slot={open} many={count > 1} save={(was, note) => {
+          const { note: _, ...bare } = was, to: Slot = note ? { ...bare, note } : bare;
+          edit((x) => { const i = x.items.find((y) => same(y.slot, was)); if (i) i.slot = to; }); setOpen((o) => (o === was ? to : o));
+        }} />
         <button class="btn quiet wide" onClick={() => setMoving({ slot: open, aim: state.target })}>Move one to a binder or stack</button>
       </CardPage>}
       {moving && <AddTo card={byKey.get(moving.slot.card ?? '') ?? null} slot={moving.slot} photo={Promise.resolve(undefined)} not={stack.id} close={() => setMoving(null)}

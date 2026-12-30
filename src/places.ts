@@ -19,11 +19,11 @@ export function lookUp(holds: Holds, text: string): Place[] {
   const words = plain(text).split(/\s+/).filter(Boolean), known = new Map<string, boolean>();
   if (!words.length) return [];
   return places(holds, (s) => {
-    const id = s.card ? `${s.card} ${s.variant ?? ''}` : JSON.stringify(s.manual ?? null);
+    const id = s.card ? `${s.card} ${s.variant ?? ''} ${s.note?.condition ?? ''} ${s.note?.text ?? ''}` : JSON.stringify([s.manual, s.note]);
     let yes = known.get(id);
     if (yes === undefined) {
       const c = byKey.get(s.card ?? ''), m = s.manual;
-      const hay = plain(c ? `${c.name} ${c.printed ?? ''} ${c.number} ${sets[c.set].name} ${c.variants.find((v) => v.id === s.variant)?.label ?? ''}` : m ? `${m.name} ${m.number} ${m.set} ${m.language}` : '');
+      const hay = plain(`${s.note?.condition ?? ''} ${s.note?.text ?? ''} `) + plain(c ? `${c.name} ${c.printed ?? ''} ${c.number} ${sets[c.set].name} ${c.variants.find((v) => v.id === s.variant)?.label ?? ''}` : m ? `${m.name} ${m.number} ${m.set} ${m.language}` : '');
       known.set(id, yes = words.every((w) => hay.includes(w)));
     }
     return yes;

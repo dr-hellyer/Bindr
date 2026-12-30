@@ -3,6 +3,7 @@ import { useState } from 'preact/hooks';
 import { history, over, type Day } from '../history';
 import { convert, money, NATIVE } from '../prices';
 import { state } from '../store';
+import { Paid } from './note';
 
 const PERIODS = [['Month', 30, 'in the last month'], ['Year', 365, 'in the last year'], ['All', null, '']] as const;
 const date = (day: string, year = false) => new Date(`${day}T12:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(year && { year: 'numeric' }) });
@@ -28,6 +29,7 @@ export function Value({ children }: { /** the total and what it covers */ childr
           <p class="change"><b>{what(o.change)}</b> {when}{mixed && ', binders and stacks together'}</p>
           <Chart key={period} days={o.some} source={source} say={say} />
           <dl class="why"><dt>Prices going up or down</dt><dd>{signed(o.prices, say)}</dd><dt>Cards added or removed</dt><dd>{signed(o.added, say)}</dd></dl></>}
+        <Paid />
       </div>}
     </details>
   );

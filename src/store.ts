@@ -3,7 +3,9 @@ import { useEffect, useState } from 'preact/hooks';
 export interface Manual { name: string; language: string; set: string; number: string; price: number | null; currency: string }
 /** With only a photo: a card that was seen but not recognised. */
 export interface Slot { card?: string; variant?: string; manual?: Manual; /** a picture from the scan (photos.ts) */ photo?: string; /** holds a placeholder: a card still to find */ missing?: true; /** which card it is kept for, if chosen */ want?: string;
-  /** or which Pokémon, any card */ dex?: number; /** put there by the binder's goal */ auto?: true }
+  /** or which Pokémon, any card */ dex?: number; /** put there by the binder's goal */ auto?: true; note?: Remark }
+/** What someone noted about a copy. */
+export interface Remark { condition?: string; paid?: number; currency?: string; date?: string; text?: string }
 /** What a binder is for, in the person's words, and what they changed about how it was read. */
 export interface Goal { text: string; each?: 'card' | 'finish' | 'pokemon'; order?: 'dex' | 'date'; /** World Championships decks too */ decks?: boolean; /** exactly this set, whatever the words say */ set?: string; /** Pokémon left out */ skip?: string[] }
 export interface Page { slots: (Slot | null)[] }
@@ -77,12 +79,13 @@ export function addStack(name: string): string {
   update((s) => { s.stacks.push({ id, name: name.trim() || `Stack ${s.stacks.length + 1}`, items: [] }); s.target = id; });
   return id;
 }
-const same = (a: Slot, b: Slot) => (a.card ? a.card === b.card && a.variant === b.variant : !b.card && JSON.stringify(a.manual) === JSON.stringify(b.manual));
+/** Copies that can be counted together. One with a note of its own is kept apart. */
+export const same = (a: Slot, b: Slot) => JSON.stringify(a.note) === JSON.stringify(b.note) && (a.card ? a.card === b.card && a.variant === b.variant : !b.card && JSON.stringify(a.manual) === JSON.stringify(b.manual));
 /** Adds cards to a stack (or takes them out, with by = -1). New ones go on top. Cards that were not recognised can't be counted. */
 export function pile(x: Stack, slots: Slot[], by = 1): void {
-  for (const { card, variant, manual } of slots) {
+  for (const { card, variant, manual, note } of slots) {
     if (!card && !manual) continue;
-    const slot: Slot = card ? { card, variant } : { manual }, i = x.items.findIndex((y) => same(y.slot, slot));
+    const slot: Slot = { ...(card ? { card, variant } : { manual }), ...(note && { note }) }, i = x.items.findIndex((y) => same(y.slot, slot));
     if (i >= 0) { if ((x.items[i].count += by) <= 0) x.items.splice(i, 1); } else if (by > 0) x.items.unshift({ slot, count: by });
   }
 }
@@ -121,6 +124,7 @@ export const photosUsed = (s: State) => new Set(s.binders.flatMap((b) => [...(b.
 export const rescanned = (old: Page, now: Page): Page =>
   ({ slots: now.slots.map((s, i) => { const o = old.slots[i]; 
     if ((o?.want || o?.dex) && (!s || s.missing)) return o;
+    if (s?.card && s.card === o?.card && o.note) s = { ...s, note: o.note };
     // the plan says which finish this copy was to be
     return s?.card && o?.missing && o.want === s.card && o.variant ? { ...s, variant: o.variant } : s; }) });
 
