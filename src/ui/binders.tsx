@@ -17,7 +17,7 @@ import { Picker } from './picker';
 type Open = { binder: string; page: number; /** a pocket to point out */ at?: number } | null;
 const slotsOf = (b: Binder) => b.pages.flatMap((p) => p.slots).filter((s): s is Slot => !!s && !s.missing);
 const toFind = (b: Binder) => b.pages.reduce((n, p) => n + p.slots.filter((s) => s?.missing).length, 0);
-const worth = (slots: (Slot | null)[]) => total(slots.filter((s) => s && !s.missing).map((s) => slotPrice(s, (k) => byKey.get(k))));
+export const worth = (slots: (Slot | null)[]) => total(slots.filter((s) => s && !s.missing).map((s) => slotPrice(s, (k) => byKey.get(k))));
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 type Size = { rows: number; cols: number };

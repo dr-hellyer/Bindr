@@ -15,6 +15,7 @@ import { AddTo, NewBinder, placeCard, WrongSize } from './binders';
 import { CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { wanted } from './goal';
 import { Picker } from './picker';
+import { places, spotIn } from '../places';
 import { Places, type OpenPage } from './places';
 
 /** Below this the picture isn't a card we know (a foreign print, a card back, glare). */
@@ -49,6 +50,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const [fixes, setFixes] = useState<Map<number, Fix>>(same ? back!.fixes : new Map());
   const [open, setOpen] = useState<number | null>(null);
   const [picking, setPicking] = useState<number | null>(null);
+  /** listing where each copy is; kept when the camera moves on */ const [copies, setCopies] = useState<Card | null>(null);
   /** The single card being shown, if it isn't a page. It stays after the card leaves the picture. */
   const [one, setOne] = useState<Seen | null>(null);
   /** The person said this lone card is a page. */ const [asPage, setAsPage] = useState(false);
@@ -378,7 +380,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         added={added?.id === single.c.id ? added : null} again={() => setAdded(null)}
         finish={(variant) => { fix(single.c.id, { variant }); setAdded(null); }} choose={() => setPicking(single.c.id)}
         put={put} pocket={(start) => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id, start })} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
-        page={() => setAsPage(true)} next={mode === 'photo' ? <PhotoButton text="Next photo" /> : null} />
+        openPage={openPage} all={() => setCopies(single.card)} page={() => setAsPage(true)} next={mode === 'photo' ? <PhotoButton text="Next photo" /> : null} />
       : <div class="scan-foot">
         {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details or to add just that card.</p>}
         <div class="row">
@@ -393,6 +395,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       </div>}
       {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((known.length || blanks) && b) trySave(b); }} />}
+      {copies && <Sheet title={copies.name} close={() => setCopies(null)}><Places card={copies} openPage={openPage} /></Sheet>}
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} close={() => setOpen(null)}>
         {openItem.card && <>
           <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
@@ -419,17 +422,22 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
 }
 
 /** What the scanner shows for one card at a time: everything about it, and one tap to file it. */
-function SingleCard({ c, card, slot, hunted, target, added, again, finish, choose, put, pocket, other, page, next }: {
+function SingleCard({ c, card, slot, hunted, target, added, again, finish, choose, put, pocket, other, page, next, openPage, all }: {
   c: Seen; card: Card | null; slot: Slot | null; hunted: boolean; target: Binder | null; added: { text: string; go: () => void } | null; again: () => void;
   finish: (variant: string) => void; choose: () => void; put: (binder: string) => void; /** choose the pocket */ pocket: (binder: string) => void; other: () => void; page: () => void; next: ComponentChildren;
+  openPage: OpenPage; /** list every copy held */ all: () => void;
 }) {
   const spots = slot ? state.binders.map((b) => ({ b, spot: spotFor(b, card, slot.variant) })) : [];
-  const kept = spots.filter((x) => x.spot.why === 'kept'), have = card ? state.binders.reduce((n, b) => n + b.pages.reduce((m, p) => m + p.slots.filter((s) => s?.card === card.key).length, 0), 0) : 0;
+  const kept = spots.filter((x) => x.spot.why === 'kept');
+  // copies held, this finish first
+  const have = card ? places(state.binders, (x) => x.card === card.key) : [], near = have.find((p) => p.slot.variant === slot?.variant) ?? have[0];
   return (
     <section class="scan-foot one" aria-label="Single card">
       {!slot ? <div class="one-top"><b>{c.looks ? 'Not recognised' : 'Reading…'}</b></div> : <>
         <div class="one-top"><div><b>{card?.name ?? slot.manual!.name}</b>{hunted && <em>Wanted</em>}
-          <small>{card ? `${setName(card)} · ${card.number}${card.rarity ? ` · ${card.rarity}` : ''}` : slot.manual!.set}{have > 0 && !added && ` · you have ${have}`}</small></div><PriceTag slot={slot} /></div>
+          <small>{card ? `${setName(card)} · ${card.number}${card.rarity ? ` · ${card.rarity}` : ''}` : slot.manual!.set}</small></div><PriceTag slot={slot} /></div>
+        {near && !added && <div class="one-where"><button onClick={() => openPage(near.binder.id, near.page, near.at)}><b>You have {have.length > 1 ? have.length : 'it'}</b> {near.binder.name}, page {near.page + 1}, {spotIn(near.binder, near.at)}</button>
+          {have.length > 1 && <button class="text-btn" onClick={all}>See all</button>}</div>}
         {card && card.variants.length > 1 && <div class="one-finish" role="radiogroup" aria-label="Finish">{card.variants.map((v) =>
           <button key={v.id} role="radio" aria-checked={v.id === slot.variant} class={v.id === slot.variant ? 'on' : ''} onClick={() => finish(v.id)}>{v.label}</button>)}</div>}</>}
       {added ? <div class="one-done" role="status"><span>{added.text}</span><button class="text-btn" onClick={added.go}>View</button><button class="text-btn" onClick={again}>Add another</button></div>
