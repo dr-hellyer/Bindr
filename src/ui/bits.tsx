@@ -80,12 +80,12 @@ export function PriceTag({ slot }: { slot: Slot | null }) {
 export const setName = (c: Card) => (c.language === 'english' ? '' : `${languageTag(c.language)} · `) + sets[c.set].name;
 
 /** Normal / holo / reverse holo and any other copy this card was printed as. */
-export function Finishes({ card, value, change }: { card: Card; value: string; change: (id: string) => void }) {
+export function Finishes({ card, value, change, bare }: { card: Card; value: string; change: (id: string) => void; /** names only, side by side */ bare?: boolean }) {
   return (
-    <div class="finishes" role="radiogroup" aria-label="Finish">
+    <div class={`finishes${bare ? ' chips' : ''}`} role="radiogroup" aria-label="Finish">
       {card.variants.map((v) => (
         <button key={v.id} role="radio" aria-checked={v.id === value} class={v.id === value ? 'on' : ''} onClick={() => change(v.id)}>
-          <span>{v.label}</span><PriceTag slot={{ card: card.key, variant: v.id }} />
+          <span>{v.label}</span>{!bare && <PriceTag slot={{ card: card.key, variant: v.id }} />}
         </button>
       ))}
     </div>

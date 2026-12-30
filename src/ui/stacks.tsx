@@ -4,9 +4,10 @@ import { slotPrice, total } from '../prices';
 import { addStack, pile, state, update, type Slot, type Stack } from '../store';
 import { ask } from './ask';
 import { AddTo } from './binders';
-import { BigPicture, CardImage, CheckPrice, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { CardImage, PriceTag, setName, Sheet } from './bits';
+import { CardPage, stepIn } from './card';
 import { Picker } from './picker';
-import { Places, type OpenPage } from './places';
+import type { OpenPage } from './places';
 
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 export const size = (x: Stack) => x.items.reduce((n, i) => n + i.count, 0);
@@ -106,17 +107,15 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
           <Counter slot={slot} count={count} /></li>); })}</ul>
       {list.length > show && <button class="btn quiet wide" onClick={() => setShow(show + 100)}>Show more</button>}
       {adding && <Picker close={() => setAdding(false)} pick={(slot) => { edit((x) => pile(x, [slot])); setAdding(false); }} />}
-      {open && count > 0 && !moving && <Sheet key={open.card} title={nameOfSlot(open)} close={() => setOpen(null)}>
-        {card && <><div class="detail"><BigPicture card={card} /><dl><dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
-          <CheckPrice card={card} variant={open.variant ?? card.variants[0].id} />
-          <Places card={card} openPage={openPage} />
-          <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => {
-            const to = { ...open, variant }; if (variant === open.variant) return;
-            edit((x) => { pile(x, [open], -count); pile(x, [to], count); }); setOpen(to);
-          }} /><PriceLinks card={card} variant={open.variant ?? ''} /></>}
+      {open && count > 0 && !moving && <CardPage title={nameOfSlot(open)} sub={open.manual?.set} card={card ?? null} slot={open} openPage={openPage} close={() => setOpen(null)}
+        step={stepIn(list, list.findIndex((i) => i.slot.card === open.card && i.slot.variant === open.variant && i.slot.manual?.name === open.manual?.name), (i) => setOpen(i.slot))}
+        change={(variant) => {
+          const to = { ...open, variant }; if (variant === open.variant) return;
+          edit((x) => { pile(x, [open], -count); pile(x, [to], count); }); setOpen(to);
+        }}>
         <div class="copies-row"><b>In this stack</b><Counter slot={open} count={count} /></div>
         <button class="btn quiet wide" onClick={() => setMoving({ slot: open, aim: state.target })}>Move one to a binder or stack</button>
-      </Sheet>}
+      </CardPage>}
       {moving && <AddTo card={byKey.get(moving.slot.card ?? '') ?? null} slot={moving.slot} photo={Promise.resolve(undefined)} not={stack.id} close={() => setMoving(null)}
         done={(text, id, page) => {
           update((s) => { pile(s.stacks.find((x) => x.id === stack.id)!, [moving.slot], -1); s.target = moving.aim; });

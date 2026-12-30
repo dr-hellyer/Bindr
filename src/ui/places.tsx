@@ -1,9 +1,12 @@
 import type { ComponentChildren } from 'preact';
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { byKey, searchCards, type Card } from '../catalog';
 import { copies, lookUp, places, whereIn, type Place } from '../places';
 import { state } from '../store';
-import { BigPicture, CardImage, CheckPrice, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { AddTo } from './binders';
+import { CardImage, setName } from './bits';
+import { CardPage, stepIn } from './card';
+import { Said, type Note } from './stacks';
 
 /** Opens a binder at a page, or a stack, pointing out one card in it if given. */
 export type OpenPage = (id: string, page: number, at?: number) => void;
@@ -26,19 +29,19 @@ export function Places({ card, openPage, open }: { card: Card; openPage: OpenPag
   );
 }
 
-/** Everything about one card: its finishes, which are held and where, and where to buy one that isn't. */
-export function CardSheet({ card, photo, need, openPage, close }: { card: Card; photo?: string; /** a finish still to find */ need: string | null; openPage: OpenPage; close: () => void }) {
-  const own = useMemo(() => new Set(places(state, (s) => s.card === card.key).map((p) => p.slot.variant ?? card.variants[0].id)), [state, card]);
+/** A card looked up anywhere but in its own pocket: which copies are held and where, and where to buy one that isn't. */
+export function CardSheet({ card, photo, need, list, show, openPage, close }: { card: Card; photo?: string; /** a finish still to find */ need: string | null; /** the cards beside it, to swipe through */ list?: Card[]; show?: (c: Card) => void; openPage: OpenPage; close: () => void }) {
+  const [variant, setVariant] = useState(need ?? card.variants[0].id), [adding, setAdding] = useState(false), [note, setNote] = useState<Note | null>(null);
+  useEffect(() => { setVariant(need ?? card.variants[0].id); setNote(null); }, [card]);
+  const mine = places(state, (s) => s.card === card.key).length > 0, slot = { card: card.key, variant };
   return (
-    <Sheet title={card.name} close={close}>
-      <div class="detail"><BigPicture card={card} photo={photo} />
-        <dl><dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
-      <CheckPrice card={card} variant={need ?? card.variants[0].id} />
-      <Places card={card} openPage={openPage} />
-      <ul class="copies">{card.variants.map((v) => <li class={own.has(v.id) ? 'mine' : ''}><span>{v.label}{own.has(v.id) && <small>You have it</small>}</span><PriceTag slot={{ card: card.key, variant: v.id }} /></li>)}</ul>
-      <PriceLinks card={card} variant={card.variants[0].id} />
-      {need && <FindCard card={card} variant={need} />}
-    </Sheet>
+    <CardPage title={card.name} card={card} slot={slot} photo={photo} change={setVariant} need={need} start={mine ? 'yours' : 'prices'} openPage={openPage} close={close}
+      step={list && show ? stepIn(list, list.indexOf(card), show) : undefined}>
+      {!mine && <p class="hint">You don’t have this card yet.</p>}
+      <button class="btn wide" onClick={() => setAdding(true)}>Add to a binder or stack</button>
+      {adding && <AddTo card={card} slot={slot} photo={Promise.resolve(undefined)} close={() => setAdding(false)} done={(text, id, page) => { setAdding(false); setNote({ text, go: () => openPage(id, page) }); }} />}
+      <Said note={note} clear={() => setNote(null)} />
+    </CardPage>
   );
 }
 
@@ -65,7 +68,7 @@ export function LookUp({ openPage, children, every }: { openPage: OpenPage; chil
             <span class="who-is"><b>{c?.name ?? p.slot.manual?.name}</b><small>{c ? `${setName(c)} · ${c.number}${c.variants.length > 1 ? ` · ${c.variants.find((v) => v.id === p.slot.variant)?.label ?? c.variants[0].label}` : ''}` : p.slot.manual?.set}</small></span></Row>); })}</ul></section>
         {others.length > 0 && <><p class="count">{others.length.toLocaleString()} {others.length === 1 ? 'card' : 'cards'} you don’t have{others.length > MOST && `, showing the first ${MOST}`}</p>
           <div class="pick-grid">{others.slice(0, MOST).map((c) => <button key={c.key} onClick={() => setCard(c)} aria-label={`${c.name}, ${setName(c)}, missing`}><CardImage card={c} dim /><small>{setName(c)} · {c.number}</small></button>)}</div></>}</>}
-      {card && <CardSheet key={card.key} card={card} need={card.variants[0].id} openPage={openPage} close={() => setCard(null)} />}
+      {card && <CardSheet card={card} list={others.slice(0, MOST)} show={setCard} need={card.variants[0].id} openPage={openPage} close={() => setCard(null)} />}
     </>
   );
 }

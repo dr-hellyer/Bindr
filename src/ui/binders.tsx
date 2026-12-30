@@ -6,7 +6,8 @@ import { addBinder, emptyPage, held, pile, plan, resized, state, update, type Bi
 import { SIZES } from '../vision/grid';
 import { GoalBox } from './goal';
 import { Swipe } from './swipe';
-import { BigPicture, CardImage, CheckPrice, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { CardImage, PriceTag, setName, Sheet } from './bits';
+import { CardPage, stepIn } from './card';
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
@@ -256,6 +257,8 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
       setMoving(null);
     } else if (slots[i]?.card || slots[i]?.manual || slots[i]?.want) setSlotAt(i); else setPicking(i);
   };
+  /** every pocket that opens as a card, in order */
+  const filled = binder.pages.flatMap((p, n) => p.slots.flatMap((s, i): [number, number][] => (s?.card || s?.manual || s?.want ? [[n, i]] : [])));
   const missing = binder.pages.map((p) => p.slots.filter((s) => s?.missing).length);
   const open = slotAt === null ? null : slots[slotAt];
   const card = byKey.get(open?.card ?? open?.want ?? '');
@@ -303,16 +306,11 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
       <button class="btn quiet wide" onClick={() => setPlanning(true)}>Add placeholders</button>
       {planning && <Picker planning close={() => setPlanning(false)} plan={(keys) => keep(0, keys)} pick={() => {}} />}
       {open && slotAt !== null && (
-        <Sheet key={slotAt} title={card?.name ?? open.manual?.name ?? 'Still to find'} close={() => setSlotAt(null)}>
-          {card ? <><div class="detail"><BigPicture card={card} photo={open.photo} /><dl>
-              <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.printed && <><dt>Printed</dt><dd>{card.printed}</dd></>}{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}
-              <dt>Pocket</dt><dd>Page {page + 1}, {spotIn(binder, slotAt)}</dd></dl></div>
-            <CheckPrice card={card} variant={open.variant ?? card.variants[0].id} />
-            {open.missing ? <p class="hint">This pocket is kept for a card you are still looking for.</p> : null}
-            <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => put(slotAt, { ...open, variant })} />
-            <PriceLinks card={card} variant={open.variant ?? ''} /></>
-            : open.manual && <dl class="solo"><dt>Language</dt><dd>{open.manual!.language}</dd><dt>Set</dt><dd>{open.manual!.set || 'Not given'}</dd><dt>Number</dt><dd>{open.manual!.number || 'Not given'}</dd><dt>Price</dt><dd><PriceTag slot={open} /></dd></dl>}
-          {open.missing && card && <FindCard card={card} variant={open.variant ?? card.variants[0].id} />}
+        <CardPage title={card?.name ?? open.manual?.name ?? 'Still to find'} sub={open.manual?.set} card={card ?? null} slot={open} photo={open.photo} change={(variant) => put(slotAt, { ...open, variant })}
+          need={open.missing && card ? open.variant ?? card.variants[0].id : null} openPage={openPage} close={() => setSlotAt(null)}
+          step={stepIn(filled, filled.findIndex(([n, i]) => n === page && i === slotAt), ([n, i]) => { if (n !== page) go(n); setSlotAt(i); })}>
+          <p class="in-pocket">{binder.name}, page {page + 1}, {spotIn(binder, slotAt)}</p>
+          {open.missing && <p class="hint">This pocket is kept for a card you are still looking for.</p>}
           {open.want && <button class="btn wide gap" onClick={() => { put(slotAt, { card: open.want, variant: open.variant ?? card?.variants[0].id }); setSlotAt(null); }}>I have it now</button>}
           <div class="row">
             <button class="btn quiet" onClick={() => { setPicking(slotAt); setSlotAt(null); }}>Change card</button>
@@ -320,7 +318,7 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
             {!open.missing && (open.card || open.manual) && <button class="btn quiet" onClick={() => { setStacking({ at: slotAt, slot: open, aim: state.target }); setSlotAt(null); }}>Move to a stack</button>}
             <button class="btn quiet danger" onClick={() => { put(slotAt, null); setSlotAt(null); }}>Remove</button>
           </div>
-        </Sheet>)}
+        </CardPage>)}
       {stacking && <PickStack name={byKey.get(stacking.slot.card ?? '')?.name ?? stacking.slot.manual!.name} close={() => setStacking(null)} done={stackIt} />}
       <Said note={note} clear={() => setNote(null)} />
       {picking !== null && <Picker planning={!!slots[picking]?.want} plan={(keys) => keep(picking, keys)} dex={(() => { const s = slots[picking], d = s?.missing ? s.dex ?? dexOf(binder, page)(picking) : null; return nameOf(d) ? d : null; })()} close={() => setPicking(null)} pick={(s) => { const photo = slots[picking]?.missing ? undefined : slots[picking]?.photo; put(picking, photo ? { ...s, photo } : s); setPicking(null); }}

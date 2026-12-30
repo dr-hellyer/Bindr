@@ -79,7 +79,7 @@ function ByPokemon({ openPage }: { openPage: OpenPage }) {
       {state.dexView === 'grid' && open !== null && <Sheet key={open} title={nameOf(open)!} close={() => setOpen(null)}>
         <p class="count">{have.get(open) ?? 0} of {cardsOf(open).length} cards</p>
         <EveryCard cards={cardsOf(open)} owned={owned} show={setCard} /></Sheet>}
-      {card && <CardSheet key={card.key} card={card} photo={photosOf().get(card.key)} need={owned.has(card.key) ? null : card.variants[0].id} openPage={openPage} close={() => setCard(null)} />}
+      {card && <CardSheet card={card} list={open === null ? undefined : cardsOf(open)} show={setCard} photo={photosOf().get(card.key)} need={owned.has(card.key) ? null : card.variants[0].id} openPage={openPage} close={() => setCard(null)} />}
     </main>
   );
 }

@@ -116,7 +116,7 @@ export function SetView({ id, back, openPage }: { id: string; back: () => void; 
           {t.all > 1 && <em class={`times${t.have === t.all ? '' : ' part'}`}>{t.have}/{t.all}</em>}
           <b>{c.name}</b><small>{c.number}</small></button>)}
       </div>
-      {card && <CardSheet key={card.key} card={card} photo={photos.get(card.key)} need={need} openPage={openPage} close={() => setCard(null)} />}
+      {card && <CardSheet card={card} list={shown.map(([c]) => c)} show={setCard} photo={photos.get(card.key)} need={need} openPage={openPage} close={() => setCard(null)} />}
       {making && <NewBinder name={set.name} note={`Adds a grey placeholder for each of the ${items.length} ${each === 'card' ? 'cards' : 'copies in the master set'}. Cards in your other binders stay where they are.`}
         close={() => setMaking(false)} done={(b) => {
           update((s) => { const x = s.binders.find((y) => y.id === b)!; x.goal = setGoal(set, each); follow(x, items); });

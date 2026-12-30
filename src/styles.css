@@ -185,11 +185,10 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 [aria-expanded=true] .caret { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
-.samples { display: grid; gap: 10px; margin-bottom: 4px; }
-.samples > div { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.samples > div { padding: 2px 12px 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .samples button { position: relative; aspect-ratio: 1; border-radius: 10px; overflow: hidden; background: var(--pocket); }
 .samples img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.samples span { color: #fff; position: absolute; inset: auto 0 0; padding: 7px 10px 8px; background: rgba(15,28,69,.88); font-weight: 500; font-size: 15px; line-height: 1.25; }
+.samples button span { color: #fff; position: absolute; inset: auto 0 0; padding: 7px 10px 8px; background: rgba(15,28,69,.88); font-weight: 500; font-size: 15px; line-height: 1.25; }
 .ask { width: min(88vw, 360px); padding: 20px; border: 0; border-radius: 14px; background: var(--sleeve); color: var(--ink); }
 .ask::backdrop { background: rgba(15,28,69,.6); }
 .ask p { margin-bottom: 18px; }
@@ -478,3 +477,16 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .tile { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px 14px; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--pocket), 0 3px 10px rgba(20,35,79,.08); }
 .tile .about b { font: 600 18px/1.3 Fredoka, Barlow, sans-serif; } .tile strong { font: 600 24px/1.2 Fredoka, Barlow, sans-serif; color: var(--accent); } .tile .bar { flex: 0 0 100%; }
 .faces { display: flex; gap: 4px; } .faces .mon { width: 54px; height: 54px; }
+.card-page { height: 100dvh; max-height: 100dvh; margin: 0 auto; border-radius: 0; }
+.card-page .top { position: sticky; top: 0; z-index: 3; margin: 0; padding: calc(8px + env(safe-area-inset-top)) 16px 8px 8px; min-height: 64px; gap: 6px; background: radial-gradient(circle at calc(100% - 40px) 130%, transparent 58px, var(--red-deep) 59px 84px, transparent 85px) var(--red); }
+.card-page .top > div { flex: 1; min-width: 0; } .card-page .top h2 { font-size: 22px; line-height: 1.15; overflow-wrap: anywhere; } .card-page .top small { display: block; color: #fff; }
+.hero { position: relative; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 20px 10px 26px; background: radial-gradient(circle at 50% 40%, #2c4ba6, #16296b 75%); touch-action: pan-y; }
+.hero-card { width: min(56vw, 34dvh, 270px); } .hero-card .art { box-shadow: 0 10px 28px rgba(8,14,40,.55); } .hero .enlarge { display: block; width: 100%; }
+.hero .round { color: #fff; font-size: 26px; line-height: 1; padding-bottom: 4px; } .hero .round:disabled { opacity: .3; cursor: default; }
+.hero .price { position: absolute; left: 50%; bottom: 0; transform: translate(-50%, 50%); font-size: 22px; padding: 4px 12px 5px; border-radius: 7px; box-shadow: 0 3px 10px rgba(20,35,79,.3); } .hero .price.none { background: #fff; padding-inline: 12px; font-size: 16px; }
+.card-page .sheet-in { padding-top: 30px; }
+.finishes.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 0 0 16px; } .finishes.chips button { width: auto; min-height: 42px; padding: 0 14px; border-radius: 21px; font-weight: 500; }
+.tabs-in { margin: 0 0 16px; background: var(--pocket); } .tabs-in button.on { background: var(--accent); color: var(--on); }
+.in-pocket { margin-bottom: 14px; font-weight: 600; } .card-page .copies + .hint { margin-top: 8px; }
+.options.samples { margin: 0; text-align: left; }
+.start .intro { align-content: start; }

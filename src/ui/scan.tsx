@@ -11,7 +11,8 @@ import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geomet
 import { inferGrid, snapSize, soloCard } from '../vision/grid';
 import type { Seen } from '../vision/worker';
 import { AddTo, NewBinder, placeCard, toStack, WrongSize } from './binders';
-import { BigPicture, CardImage, CheckPrice, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { CardImage, PriceTag, setName, Sheet } from './bits';
+import { CardPage } from './card';
 import { wanted } from './goal';
 import { Picker } from './picker';
 import { copies, places, whereIn } from '../places';
@@ -342,10 +343,10 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         <h1>Point at a page.<br />See every card.</h1>
         <p>Bindr names and prices the whole binder page while you hold the phone over it. Show it one card to scan just that card.</p>
         {camError && <p class="error" role="alert">{camError}</p>}
-        {samples.length > 0 && <div class="samples"><b>Open a scanned page</b><div>{samples.map((s) => (
-          <button key={s.name} onClick={() => openSample(s)}><img src={file(s.photo)} alt="" /><span>{s.name}</span></button>))}</div></div>}
-        <button class={samples.length ? 'btn quiet' : 'btn big'} onClick={() => start('live')}>{PAGE ? 'Scan with the camera' : 'Start scanning'}</button>
+        <button class="btn big" onClick={() => start('live')}>{PAGE ? 'Scan with the camera' : 'Start scanning'}</button>
         <PhotoButton text="Scan a photo" />
+        {samples.length > 0 && <details class="options samples"><summary><span>Already scanned pages</span></summary><div>{samples.map((s) => (
+          <button key={s.name} onClick={() => openSample(s)}><img src={file(s.photo)} alt="" loading="lazy" /><span>{s.name}</span></button>))}</div></details>}
         <p class="hint">The first scan downloads the card scanner, about {40 + LANGUAGES.filter((l) => state.languages.includes(l[0])).reduce((s, l) => s + l[3], 0)} MB. After that it is stored on your phone. Choose the languages it knows in Settings.</p>
       </div>
     </main>
@@ -414,13 +415,8 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((known.length || blanks) && b) trySave(b); }} />}
       {stacking && <NewStack close={() => setStacking(false)} done={() => setStacking(false)} />}
       {copies && <Sheet title={copies.name} close={() => setCopies(null)}><Places card={copies} openPage={openPage} open /></Sheet>}
-      {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} close={() => setOpen(null)}>
-        {openItem.card && <>
-          <div class="detail"><BigPicture card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
-          <CheckPrice card={openItem.card} variant={openItem.slot!.variant!} />
-          <Places card={openItem.card} openPage={openPage} />
-          <Finishes card={openItem.card} value={openItem.slot!.variant!} change={(variant) => fix(openItem.c.id, { variant })} />
-          <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}
+      {openItem && <CardPage key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} sub={openItem.slot?.manual?.set} card={openItem.card} slot={openItem.slot ?? {}}
+        change={(variant) => fix(openItem.c.id, { variant })} openPage={openPage} close={() => setOpen(null)}>
         {replaces.map(({ b, spot }) => <button class="btn wide" onClick={async () => {
           const { slot, card } = openItem; setOpen(null);
           const to = await placeCard(b.id, card, slot!, shot.current);
@@ -428,7 +424,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         }}>Replace placeholder in {b.name}, page {spot.page + 1}</button>)}
         {openItem.slot && !openItem.slot.missing && <button class={`btn wide${replaces.length ? ' quiet' : ''}`} onClick={() => { setAdding({ slot: openItem.slot!, card: openItem.card, photo: shot.current, id: openItem.c.id }); setOpen(null); }}>Add to a binder or stack</button>}
         <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>{openItem.slot && !openItem.slot.missing ? 'Wrong card? Choose another' : 'Choose a card'}</button>
-      </Sheet>}
+      </CardPage>}
       {adding && <AddTo {...adding} close={() => setAdding(null)} done={(text, binder, page) => {
         const go = () => openPage(binder, page);
         if (single?.c.id === adding.id) { setAdded({ id: adding.id, text, go }); update((s) => { s.target = binder; }); } else setToast({ text, go });
