@@ -506,3 +506,4 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .note .form { padding: 4px 14px 14px; } .note .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .note .pair label, .note .pair input { min-width: 0; width: 100%; } .paid b { color: var(--ink); }
 .note .pair label { display: grid; gap: 5px; font-weight: 500; align-content: start; }
 .note textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--sleeve); color: var(--ink); font: inherit; font-weight: 400; resize: vertical; }
+.dex-bar { margin: 0 0 14px; }

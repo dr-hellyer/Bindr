@@ -49,9 +49,9 @@ function ByPokemon({ openPage }: { openPage: OpenPage }) {
   return (
     <main class="screen">
       <header class="top"><h1>Pokédex</h1><span class="tally"><b>{have.size}</b> of {species.length}</span></header>
-      <div class="bar"><i style={{ width: `${(have.size / species.length) * 100}%` }} /></div>
-      <Options id="dex" now={['Pokémon', state.dexView === 'grid' ? 'Grid' : 'List', text && `“${text}”`, gen > 0 && `Generation ${gen}`, only === 'have' ? 'Have' : only === 'missing' && 'Missing', language && languageName(language)]}>
       <By />
+      <div class="bar dex-bar"><i style={{ width: `${(have.size / species.length) * 100}%` }} /></div>
+      <Options id="dex" now={[text ? `“${text}”` : 'Search and filters', state.dexView === 'grid' && 'Grid', gen > 0 && `Generation ${gen}`, only === 'have' ? 'Have' : only === 'missing' && 'Missing', language && languageName(language)]}>
       <div class="either view" role="radiogroup" aria-label="View">
         {([['list', 'List'], ['grid', 'Grid']] as const).map(([v, text]) => <button role="radio" aria-checked={state.dexView === v} class={state.dexView === v ? 'on' : ''}
           onClick={() => { setOpen(null); update((s) => { s.dexView = v; }); }}>{text}</button>)}</div>

@@ -59,8 +59,8 @@ export function Sets({ by, open }: { /** the switch to Pokémon */ by: Component
       {have > 0 && <span class="bar"><i style={{ width: `${(have / all) * 100}%` }} /></span>}</button></li>))}</ul>;
   return (
     <>
-      <Options id="dex" now={['Sets', each === 'card' ? 'Every card' : 'Master set', text && `“${text}”`, language && languageName(language)]}>
       {by}
+      <Options id="dex" now={[text ? `“${text}”` : 'Search and filters', each === 'finish' && 'Master set', language && languageName(language)]}>
       <Each />
       {each === 'finish' && <p class="hint set-note">A master set has every finish of every card, such as normal and reverse holo. Stamped copies are not counted.</p>}
       <div class="filters">

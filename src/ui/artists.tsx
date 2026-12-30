@@ -36,8 +36,8 @@ export function Artists({ by, open }: { /** the switch to Pokémon and sets */ b
       {have > 0 && <span class="bar"><i style={{ width: `${(have / all) * 100}%` }} /></span>}</button></li>))}</ul>;
   return (
     <>
-      <Options id="dex" now={['Artists', text && `“${text}”`, loaded.length > 1 && (language ? languageName(language) : 'Every language')]}>
-        {by}
+      {by}
+      <Options id="dex" now={[text ? `“${text}”` : 'Search and filters', loaded.length > 1 && (language ? languageName(language) : 'Every language')]}>
         <div class="filters"><input type="search" class="full" placeholder="Artist’s name" aria-label="Search artists" value={text} onInput={(e) => setText(e.currentTarget.value)} />
           <Language value={language} change={setLanguage} /></div>
       </Options>
