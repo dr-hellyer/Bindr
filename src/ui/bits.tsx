@@ -116,3 +116,16 @@ export function FindCard({ card, variant }: { card: Card; variant: string }) {
       <div>{list.map((x) => <a class="btn quiet" target="_blank" rel="noreferrer" href={x.url}>{x.name}</a>)}</div></div>
   );
 }
+
+/** which drop-downs were left open */
+const opened = new Set<string>();
+/** Choices for a list, folded into one row that says what is chosen. */
+export function Options({ id, now, children }: { id: string; now: (string | false | undefined)[]; children: ComponentChildren }) {
+  const [open, setOpen] = useState(opened.has(id));
+  return (
+    <details class="options" open={open} onToggle={(e) => { const on = e.currentTarget.open; opened[on ? 'add' : 'delete'](id); setOpen(on); }}>
+      <summary aria-label="View and filters"><span>{now.filter(Boolean).join(' · ')}</span></summary>
+      <div class="inside">{children}</div>
+    </details>
+  );
+}

@@ -3,7 +3,7 @@ import { byDex, byKey, languageName, loaded, nameOf, plain, sets, species, type 
 import { held, state, update } from '../store';
 import { CardSheet, type OpenPage } from './places';
 import { SetView, Sets } from './sets';
-import { CardImage, DexImage, setName, Sheet } from './bits';
+import { CardImage, DexImage, Options, setName, Sheet } from './bits';
 
 export function ownedCards(): Map<string, number> {
   const n = new Map<string, number>();
@@ -16,7 +16,7 @@ const photosOf = () => new Map(state.binders.flatMap((b) => b.pages.flatMap((p) 
 export function Pokedex({ openPage }: { openPage: OpenPage }) {
   const [set, setSet] = useState<string | null>(null);
   if (set && sets.some((s) => s.id === set)) return <SetView id={set} back={() => setSet(null)} openPage={openPage} />;
-  return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><By /><Sets open={(id) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); }} /></main> : <ByPokemon openPage={openPage} />;
+  return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><Sets by={<By />} open={(id) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); }} /></main> : <ByPokemon openPage={openPage} />;
 }
 
 const By = () => (
@@ -45,8 +45,9 @@ function ByPokemon({ openPage }: { openPage: OpenPage }) {
   return (
     <main class="screen">
       <header class="top"><h1>Pokédex</h1><span class="tally"><b>{have.size}</b> of {species.length}</span></header>
-      <By />
       <div class="bar"><i style={{ width: `${(have.size / species.length) * 100}%` }} /></div>
+      <Options id="dex" now={['Pokémon', state.dexView === 'grid' ? 'Grid' : 'List', text && `“${text}”`, gen > 0 && `Generation ${gen}`, only === 'have' ? 'Have' : only === 'missing' && 'Missing', language && languageName(language)]}>
+      <By />
       <div class="either view" role="radiogroup" aria-label="View">
         {([['list', 'List'], ['grid', 'Grid']] as const).map(([v, text]) => <button role="radio" aria-checked={state.dexView === v} class={state.dexView === v ? 'on' : ''}
           onClick={() => { setOpen(null); update((s) => { s.dexView = v; }); }}>{text}</button>)}</div>
@@ -59,6 +60,7 @@ function ByPokemon({ openPage }: { openPage: OpenPage }) {
         {loaded.length > 1 && <select class="full" aria-label="Language" value={language} onChange={(e) => setLanguage(e.currentTarget.value)}>
           <option value="">Every language</option>{loaded.map((l) => <option value={l.language}>{languageName(l.language)}</option>)}</select>}
       </div>
+      </Options>
       {!list.length && <p class="count">{only === 'have' && !have.size ? 'Nothing yet. Pokémon appear here as you save pages.' : 'No Pokémon matches.'}</p>}
       {state.dexView === 'list' ? <ul class={`dex ${look}`}>
         {list.map((s) => { const n = have.get(s.dex) ?? 0, all = cardsOf(s.dex).length; return (

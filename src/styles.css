@@ -456,3 +456,8 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .copies-row { display: flex; justify-content: space-between; align-items: center; margin: 14px 0; }
 .or-stack { margin: 18px 0 8px; font: 600 16px Fredoka, Barlow, sans-serif; }
 .toast.moved { position: fixed; inset: auto 12px calc(var(--tabs) + 12px); max-width: 560px; margin: 0 auto; background: var(--navy); color: #fff; } .toast.moved span { flex: 1; } .toast.moved .text-btn { color: var(--gold); }
+.options { margin: 14px 0; border-radius: 10px; background: var(--ground); box-shadow: inset 0 0 0 1px var(--pocket); }
+.options summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 16px 0 14px; cursor: pointer; list-style: none; font: 600 16px/1.3 Fredoka, Barlow, sans-serif; } .options summary::-webkit-details-marker { display: none; }
+.options summary span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.options summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-top: -4px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; } .options[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
+.options .inside { padding: 2px 12px 12px; } .options .by { margin-bottom: 10px; } .options .view { margin: 0; } .options .filters { margin-bottom: 0; }

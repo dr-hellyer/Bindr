@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
 import { byKey, cards, languageName, languageTag, loaded, plain, sets, type Card, type CardSet } from '../catalog';
 import { find, follow, read, setGoal, type Item } from '../goal';
 import { slotPrice, total } from '../prices';
 import { held, state, update } from '../store';
 import { NewBinder } from './binders';
-import { CardImage } from './bits';
+import { CardImage, Options } from './bits';
 import { CardSheet, type OpenPage } from './places';
 
 /** Every card held, as "key" and "key finish", and a scan's picture of it. */
@@ -30,7 +31,7 @@ const Each = () => (
 const left = { text: '', language: '', y: 0 };
 
 /** Every set, those with cards in a binder first. */
-export function Sets({ open }: { open: (set: string) => void }) {
+export function Sets({ by, open }: { /** the switch to Pokémon */ by: ComponentChildren; open: (set: string) => void }) {
   const { own } = useMemo(holdings, [state, loaded]);
   const [text, setText] = useState(left.text);
   const [language, setLanguage] = useState(left.language);
@@ -55,6 +56,8 @@ export function Sets({ open }: { open: (set: string) => void }) {
       {have > 0 && <span class="bar"><i style={{ width: `${(have / all) * 100}%` }} /></span>}</button></li>))}</ul>;
   return (
     <>
+      <Options id="dex" now={['Sets', each === 'card' ? 'Every card' : 'Master set', text && `“${text}”`, language && languageName(language)]}>
+      {by}
       <Each />
       {each === 'finish' && <p class="hint set-note">A master set has every finish of every card, such as normal and reverse holo. Stamped copies are not counted.</p>}
       <div class="filters">
@@ -62,6 +65,7 @@ export function Sets({ open }: { open: (set: string) => void }) {
         {loaded.length > 1 && <select class="full" aria-label="Language" value={language} onChange={(e) => setLanguage(e.currentTarget.value)}>
           <option value="">Every language</option>{loaded.map((l) => <option value={l.language}>{languageName(l.language)}</option>)}</select>}
       </div>
+      </Options>
       {!list.length && <p class="count">No set matches.</p>}
       {started.length > 0 && <><h2 class="set-head">Sets you’ve started</h2>{rows(started)}</>}
       {rest.length > 0 && <><h2 class="set-head">{started.length ? 'Other sets' : 'All sets'}</h2>{rows(rest)}</>}
@@ -96,9 +100,11 @@ export function SetView({ id, back, openPage }: { id: string; back: () => void; 
       <header class="top"><button class="back" onClick={back} aria-label="All sets">‹</button><h1>{set.name}</h1><span class="tally"><b>{have}</b> of {items.length}</span></header>
       <div class="bar"><i style={{ width: `${(have / items.length) * 100}%` }} /></div>
       <p class="count">{absent.length ? <>{absent.length} to find{cost.missing < absent.length && <>, about <b>{cost.text}</b> today{cost.missing > 0 && ` (${cost.missing} without a price)`}</>}</> : 'Complete!'}</p>
+      <Options id="set" now={[each === 'card' ? 'Every card' : 'Master set', only === 'all' ? 'All' : only === 'have' ? 'Have' : 'Missing']}>
       <Each />
       <div class="either three" role="radiogroup" aria-label="Show">
         {([['all', 'All'], ['have', 'Have'], ['missing', 'Missing']] as const).map(([v, text]) => <button role="radio" aria-checked={only === v} class={only === v ? 'on' : ''} onClick={() => setOnly(v)}>{text}</button>)}</div>
+      </Options>
       {binder ? <button class="btn quiet wide" onClick={() => openPage(binder.id, 0)}>Open {binder.name}</button>
         : <button class="btn wide" onClick={() => setMaking(true)}>Make a binder for this set</button>}
       {!shown.length && <p class="count">{only === 'have' ? 'None yet. Cards appear here as you save them to a binder.' : 'Nothing is missing.'}</p>}
