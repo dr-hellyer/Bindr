@@ -7,7 +7,9 @@ export interface Slot { card?: string; variant?: string; manual?: Manual; /** a 
 /** What a binder is for, in the person's words, and what they changed about how it was read. */
 export interface Goal { text: string; each?: 'card' | 'finish' | 'pokemon'; order?: 'dex' | 'date'; /** World Championships decks too */ decks?: boolean; /** exactly this set, whatever the words say */ set?: string; /** Pokémon left out */ skip?: string[] }
 export interface Page { slots: (Slot | null)[] }
-export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[]; goal?: Goal }
+export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[]; goal?: Goal; cover?: Cover }
+/** How a binder looks on the shelf. A photo is kept (photos.ts) even while something else is shown. */
+export interface Cover { color?: string; show?: 'cards' | 'card' | 'photo' | 'plain'; card?: string; photo?: string }
 /** A pile of cards without pockets, such as a box of bulk: each card and finish once, with how many. */
 export interface Stack { id: string; name: string; items: { slot: Slot; count: number }[] }
 /** Everything that holds cards. */
@@ -113,7 +115,7 @@ export function resized(b: Binder, rows: number, cols: number): { binder: Binder
   return { binder: { ...next, pages }, lost };
 }
 
-export const photosUsed = (s: State) => new Set(s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots.flatMap((x) => (x?.photo ? [x.photo] : [])))));
+export const photosUsed = (s: State) => new Set(s.binders.flatMap((b) => [...(b.cover?.photo ? [b.cover.photo] : []), ...b.pages.flatMap((p) => p.slots.flatMap((x) => (x?.photo ? [x.photo] : [])))]));
 
 /** A new scan of a page, without forgetting which cards its pockets are kept for. */
 export const rescanned = (old: Page, now: Page): Page =>

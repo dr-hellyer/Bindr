@@ -8,6 +8,7 @@ import { GoalBox } from './goal';
 import { Swipe } from './swipe';
 import { CardImage, PriceTag, setName, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
+import { ChooseCover, CoverArt } from './cover';
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
@@ -186,16 +187,21 @@ export function toStack(id: string, slots: Slot[]): string {
   return text;
 }
 
-/** Binders as things to tap. */
-export function Shelf({ list, open }: { list: Binder[]; open: (id: string) => void }) {
+/** What the cards still to find would cost, where it is known which cards they are. */
+const toBuy = (b: Binder) => {
+  const prices = b.pages.flatMap((p) => p.slots).filter((s) => s?.missing && s.want).map((s) => slotPrice({ card: s!.want, variant: s!.variant }, (k) => byKey.get(k)));
+  return prices.some(Boolean) ? total(prices).text : '';
+};
+
+/** Binders as things to tap: covers side by side, or in rows. */
+export function Shelf({ list, open, rows }: { list: Binder[]; open: (id: string) => void; rows?: boolean }) {
   return (
-      <ul class="shelf">
-        {list.map((b) => { const s = slotsOf(b); return (
+      <ul class={`shelf${rows ? '' : ' tiles'}`}>
+        {list.map((b) => { const s = slotsOf(b), find = toFind(b), buy = toBuy(b); return (
           <li key={b.id}><button onClick={() => open(b.id)}>
-            <span class="cover" style={{ gridTemplateColumns: `repeat(${b.cols}, 1fr)` }}>
-              {(b.pages[0] ?? emptyPage(b)).slots.map((x) => { const c = x?.card ? byKey.get(x.card) : undefined; return <i>{x && <CardImage card={c ?? byKey.get(x.want ?? '')} photo={x.photo} dim={x.missing} />}</i>; })}
-            </span>
-            <span class="about"><b>{b.name}</b><small>{plural(b.pages.length, 'page')} · {plural(s.length, 'card')}{toFind(b) > 0 && ` · ${toFind(b)} to find`} · {b.cols} × {b.rows}</small></span>
+            <CoverArt binder={b} />
+            <span class="about"><b>{b.name}</b><small>{plural(s.length, 'card')} · {plural(b.pages.length, 'page')}</small>
+              {find > 0 && <><span class="bar"><i style={{ width: `${(s.length / (s.length + find)) * 100}%` }} /></span><small>{find.toLocaleString()} to find{buy && `, ${buy}`}</small></>}</span>
             <span class="price">{s.length ? worth(s).text : ''}</span>
           </button></li>); })}
       </ul>
@@ -243,6 +249,7 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
   const [note, setNote] = useState<Note | null>(null);
   const [planning, setPlanning] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [covering, setCovering] = useState(false);
   // one past the last page is the place to add another
   const count = binder.pages.length, onPage = page < count;
   const slots = binder.pages[page]?.slots ?? [];
@@ -326,11 +333,13 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
       {editing && <Sheet title="Edit binder" close={() => setEditing(false)}>
         <form class="form" onSubmit={(e) => { e.preventDefault(); const n = String(new FormData(e.currentTarget).get('name')).trim(); if (n) edit((b) => { b.name = n; }); setEditing(false); }}>
           <label>Name<input name="name" value={binder.name} required /></label><button class="btn">Save name</button></form>
+        <button class="cover-row" onClick={() => { setEditing(false); setCovering(true); }}><CoverArt binder={binder} /><b>Change cover</b><span aria-hidden="true">›</span></button>
         <Resize binder={binder} done={() => setEditing(false)} />
         <div class="row">
           {onPage && <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete page ${page + 1} and its cards?`, 'Delete page')) { edit((b) => { b.pages.splice(page, 1); }); go(Math.max(0, page - 1)); setEditing(false); } }}>Delete page {page + 1}</button>}
           <button class="btn quiet danger" onClick={async () => { if (await ask(`Delete ${binder.name} and all its pages?`, 'Delete binder')) { back(); update((s) => { s.binders = s.binders.filter((b) => b.id !== binder.id); if (s.target === binder.id) s.target = null; }); } }}>Delete binder</button>
         </div></Sheet>}
+      {covering && <ChooseCover binder={binder} close={() => setCovering(false)} />}
     </main>
   );
 }

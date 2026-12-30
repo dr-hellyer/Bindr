@@ -37,7 +37,7 @@ export function Home({ openPage, openSet, go }: { openPage: OpenPage; openSet: (
           <ul class="sets">{close.map(({ s, all, have }) => <li key={s.id}><button onClick={() => openSet(s.id)}><span class="about"><b>{s.name}</b><small>{s.date.slice(0, 4)}{state.setEach === 'finish' && ' · Master set'}</small></span>
             <small class="got"><b>{have}</b> of {all}</small><span class="bar"><i style={{ width: `${(have / all) * 100}%` }} /></span></button></li>)}</ul></>}
         {recent.length > 0 && <><div class="head"><h2>Recent</h2><button class="text-btn" onClick={() => go('binders')}>See all</button></div>
-          <div class="recent">{recent.map((x) => 'pages' in x ? <Shelf key={x.id} list={[x]} open={(id) => openPage(id, 0)} /> : <StackList key={x.id} list={[x]} open={(id) => openPage(id, 0)} />)}</div></>}
+          <div class="recent">{recent.map((x) => 'pages' in x ? <Shelf key={x.id} rows list={[x]} open={(id) => openPage(id, 0)} /> : <StackList key={x.id} list={[x]} open={(id) => openPage(id, 0)} />)}</div></>}
       </LookUp>
     </main>
   );
