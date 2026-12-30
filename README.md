@@ -36,7 +36,7 @@ With nine cards in view, a collector number is only a few pixels tall, foil glar
 
 ## Limits
 
-- **Languages:** 16, each a separate download chosen in Settings; English and Japanese are on at first. The same card in two languages looks nearly alike, so extra languages cost accuracy. On six test photos: English + Japanese 48 of 48 cards right, plus Simplified Chinese 54 of 55, all sixteen 42 of 57 (mostly English cards named as a European translation).
+- **Languages:** 16, each a separate download chosen in Settings; English, Japanese and Simplified Chinese are on at first. The same card in two languages looks nearly alike, so extra languages cost accuracy. On six test photos: English + Japanese 48 of 48 cards right, plus Simplified Chinese 54 of 55, all sixteen 42 of 57 (mostly English cards named as a European translation).
 - A card in a language that is off is left for you to pick, or named as its twin in one that is on.
 - **Finish is not detected.** A card starts as its standard copy; tap it for holo, reverse holo, 1st Edition and so on.
 - **Same-art reprints** can come out as the wrong set. Hold the card to choose another.

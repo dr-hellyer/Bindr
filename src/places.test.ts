@@ -4,7 +4,7 @@ import { beforeAll, expect, it } from 'vitest';
 import { loadCatalog } from './catalog';
 import { amount } from './ui/note';
 import { copies, lookUp, places, whereIn } from './places';
-import { pile, rescanned, type Binder, type Holds, type Slot, type Stack } from './store';
+import { parseState, pile, rescanned, type Binder, type Holds, type Slot, type Stack } from './store';
 
 beforeAll(async () => {
   globalThis.fetch = (async (u: string) => ({ ok: true, json: async () => JSON.parse(readFileSync(`public/${String(u).replace(/^\//, '')}`, 'utf8')) })) as any;
@@ -54,4 +54,11 @@ it('keeps the note when a page is scanned again', () => {
 });
 it('reads amounts as people write them', () => {
   expect(['12', '$1,200.50', '12,50', '1,200', '', 'abc'].map(amount)).toEqual([12, 1200.5, 12.5, 1200, undefined, undefined]);
+});
+
+it('adds Chinese once for those on the first default, and leaves other choices alone', () => {
+  const langs = (more: object) => parseState(JSON.stringify({ version: 1, binders: [], ...more })).languages;
+  expect(langs({ languages: ['english', 'japanese'] })).toEqual(['english', 'japanese', 'zh-hans']);
+  expect(langs({ languages: ['english', 'japanese'], chinese: true })).toEqual(['english', 'japanese']);
+  expect(langs({ languages: ['english'] })).toEqual(['english']);
 });
