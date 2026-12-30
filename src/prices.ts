@@ -35,15 +35,40 @@ async function cached(url: string, /** a missing file means there is none */ may
 
 /** One copy's price on each day there was one, from the feed's daily history. Null if it never had any. */
 export interface Trend { source: Source; points: { day: string; value: number }[] }
+const historyUrl = (card: Card) => { const set = sets[card.set].id; return `${HOST}/history/${set}/${encodeURIComponent(card.key.slice(set.length + 1))}.json`; };
 export async function trendOf(card: Card, variant: string): Promise<Trend | null> {
-  const set = sets[card.set].id;
-  const d = await cached(`${HOST}/history/${set}/${encodeURIComponent(card.key.slice(set.length + 1))}.json`, true);
+  const d = await cached(historyUrl(card), true);
   const first = sourceOf(card);
   for (const source of [first, first === 'tcgplayer' ? 'cardmarket' : 'tcgplayer'] as Source[]) {
     const points = ((d?.copies?.[variant]?.[source] ?? []) as (number | null)[]).flatMap((value, i) => (value === null ? [] : [{ day: d.days[i] as string, value }]));
     if (points.length > 1) return { source, points };
   }
   return null;
+}
+
+/** What these copies together were worth on each day, in the chosen currency. A day without a price has the last one
+ *  before it; before a card's first price it counts at that first price, so that a new card doesn't look like a gain. */
+export async function trendOfAll(copies: { card: Card; variant: string; count: number }[], fixed: number, step: (done: number) => void): Promise<{ day: string; value: number }[]> {
+  const files = new Map<Card, any>(), todo = [...new Set(copies.map((c) => c.card))];
+  let next = 0;
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    while (next < todo.length) { const card = todo[next++]; files.set(card, await cached(historyUrl(card), true)); step(files.size); }
+  }));
+  return addUp(copies.flatMap(({ card, variant, count }) => {
+    const d = files.get(card), from = sourceOf(card), prices = d?.copies?.[variant]?.[from] as (number | null)[] | undefined;
+    const one = convert(1, NATIVE[from]);
+    return prices && one.currency === state.currency ? [{ days: d.days as string[], prices, times: count * one.amount }] : [];
+  }), fixed);
+}
+export function addUp(some: { days: string[]; prices: (number | null)[]; times: number }[], fixed = 0): { day: string; value: number }[] {
+  const all = [...new Set(some.flatMap((s) => s.days))].sort(), sum = all.map(() => fixed);
+  for (const { days, prices, times } of some) {
+    const first = prices.find((p) => p !== null);
+    if (first == null) continue;
+    let last = first, i = 0;
+    all.forEach((day, n) => { while (i < days.length && days[i] <= day) { last = prices[i] ?? last; i++; } sum[n] += last * times; });
+  }
+  return all.map((day, n) => ({ day, value: sum[n] }));
 }
 
 /** The test page's own prices: { set: { card: { copy: [tcgplayer, cardmarket] } } }. */

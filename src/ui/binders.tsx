@@ -10,6 +10,7 @@ import { CardImage, PriceTag, setName, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
 import { ChooseCover, CoverArt } from './cover';
 import { NoteBox } from './note';
+import { BinderValue } from './trend';
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
@@ -292,6 +293,7 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
       <header class="top"><button class="back" onClick={back} aria-label="All binders">‹</button><h1>{binder.name}</h1>
         <button class="btn quiet small" onClick={() => setEditing(true)}>Edit</button></header>
       <GoalBox binder={binder} />
+      <BinderValue slots={slotsOf(binder)} />
       <div class="pager">
         {onPage ? <label class="jump"><b>Page {page + 1}</b> of {count}
           <select aria-label="Go to page" value={page} onChange={(e) => go(+e.currentTarget.value)}>

@@ -421,7 +421,7 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 @keyframes rise { from { transform: translateY(100%); } }
 .tour-menu b { transition: background .2s, color .2s; } .tour-menu b.on { background: var(--gold); color: var(--navy); }
 .tour-binder .sleeve { position: relative; } .turn { overflow: hidden; } .turn > div { display: flex; transition: transform .7s ease-in-out; } .turn > .turned { transform: translateX(-100%); } .turn .pockets { flex: 0 0 100%; }
-.tour-goal p > span { opacity: 0; } .caret { display: inline-block; width: 2px; height: 1.1em; margin-right: -2px; vertical-align: -.2em; background: var(--accent); animation: caret 1s steps(1) infinite; }
+.tour-goal p > span { opacity: 0; } .tour-goal .caret { display: inline-block; width: 2px; height: 1.1em; margin-right: -2px; vertical-align: -.2em; background: var(--accent); animation: caret 1s steps(1) infinite; }
 @keyframes caret { 50% { opacity: 0; } }
 .tour-goal .hole { background: rgba(255,255,255,.14); }
 .tour-dex .got { box-shadow: 0 0 0 3px var(--gold); }
@@ -529,3 +529,4 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 }
 .either.four { grid-template-columns: repeat(4, 1fr); display: grid; } .trend { margin: 0 0 18px; } .trend .change { margin-top: 14px; } .trend .up { color: #1c7a4c; } .trend .down { color: var(--red); } .trend.wait { min-height: 250px; display: grid; place-items: center; color: var(--soft); }
 .enlarge { position: relative; } .enlarge .best { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 4.5% / 3.3%; }
+.binder-value { margin: 0 0 6px; } .goal + .binder-value { margin-top: 10px; } .binder-value .trend { margin: 4px 0 6px; } .binder-value .trend .chart + .hint { margin-top: 12px; }

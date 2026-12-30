@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, expect, it } from 'vitest';
 import { loadCatalog } from './catalog';
+import { addUp } from './prices';
 import { amount } from './ui/note';
 import { copies, lookUp, places, whereIn } from './places';
 import { parseState, pile, rescanned, type Binder, type Holds, type Slot, type Stack } from './store';
@@ -61,4 +62,9 @@ it('adds Chinese once for those on the first default, and leaves other choices a
   expect(langs({ languages: ['english', 'japanese'] })).toEqual(['english', 'japanese', 'zh-hans']);
   expect(langs({ languages: ['english', 'japanese'], chinese: true })).toEqual(['english', 'japanese']);
   expect(langs({ languages: ['english'] })).toEqual(['english']);
+});
+
+it('adds up daily prices, filling the days without one', () => {
+  expect(addUp([{ days: ['2026-01-01', '2026-01-02', '2026-01-03'], prices: [1, null, 3], times: 2 }, { days: ['2026-01-02', '2026-01-03'], prices: [null, 10], times: 1 }, { days: ['2026-01-03'], prices: [null], times: 1 }], 5))
+    .toEqual([{ day: '2026-01-01', value: 17 }, { day: '2026-01-02', value: 17 }, { day: '2026-01-03', value: 21 }]);
 });
