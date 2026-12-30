@@ -5,7 +5,7 @@ import { money, slotPrice } from '../prices';
 import { usePhoto } from '../photos';
 import { shops, shopsFor, sold, type Shop } from '../shops';
 import { file } from '../site';
-import type { Slot } from '../store';
+import { state, type Slot } from '../store';
 
 export function Sheet({ title, close, children }: { title: string; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -92,11 +92,17 @@ export function Finishes({ card, value, change }: { card: Card; value: string; c
   );
 }
 
+/** The site chosen in Settings, as a button by the card's picture. */
+export function CheckPrice({ card, variant }: { card: Card; variant: string }) {
+  const x = sold(card, variant).find((y) => y.id === state.check);
+  return x ? <a class="btn wide check" target="_blank" rel="noreferrer" href={x.url}>{x.id === 'ebay' ? 'Check sold prices on eBay' : `Check price on ${x.name}`}</a> : null;
+}
+
 /** Places whose prices can't be read by an app without a paid key: open them instead. */
 export function PriceLinks({ card, variant }: { card: Card; variant: string }) {
   return (
     <div class="links">
-      {sold(card, variant).map((x) => <a target="_blank" rel="noreferrer" href={x.url}>{x.name}</a>)}
+      {sold(card, variant).filter((x) => x.id !== state.check).map((x) => <a target="_blank" rel="noreferrer" href={x.url}>{x.name}</a>)}
     </div>
   );
 }

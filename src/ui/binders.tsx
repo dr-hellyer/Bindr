@@ -6,7 +6,7 @@ import { addBinder, emptyPage, held, pile, plan, resized, state, update, type Bi
 import { SIZES } from '../vision/grid';
 import { GoalBox } from './goal';
 import { Swipe } from './swipe';
-import { BigPicture, CardImage, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { BigPicture, CardImage, CheckPrice, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
@@ -304,6 +304,7 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
           {card ? <><div class="detail"><BigPicture card={card} photo={open.photo} /><dl>
               <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.printed && <><dt>Printed</dt><dd>{card.printed}</dd></>}{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}
               <dt>Pocket</dt><dd>Page {page + 1}, {spotIn(binder, slotAt)}</dd></dl></div>
+            <CheckPrice card={card} variant={open.variant ?? card.variants[0].id} />
             {open.missing ? <p class="hint">This pocket is kept for a card you are still looking for.</p> : null}
             <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => put(slotAt, { ...open, variant })} />
             <PriceLinks card={card} variant={open.variant ?? ''} /></>

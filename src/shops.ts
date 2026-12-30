@@ -5,6 +5,8 @@ import { file, PAGE } from './site';
 import { state } from './store';
 
 export interface Shop { name: string; url: string }
+/** Sites to check a price on, as opposed to those Bindr's own prices come from. */
+export type Site = 'pricecharting' | 'ebay';
 
 const EBAY: Record<string, string> = { USD: 'com', CAD: 'ca', GBP: 'co.uk', AUD: 'com.au' };
 const ebay = (words: string, more = '') => `https://www.ebay.${EBAY[state.currency] ?? 'com'}/sch/i.html?_nkw=${encodeURIComponent(words)}${more}`;
@@ -15,9 +17,9 @@ function words(card: Card, variant?: string): string {
   return [card.name, card.number, sets[card.set].name, language, /^(Normal|Holo)?$/.test(finish) ? '' : finish].filter(Boolean).join(' ');
 }
 
-export const sold = (card: Card, variant?: string): Shop[] => [
-  { name: 'eBay sold', url: ebay(words(card, variant), '&LH_Sold=1&LH_Complete=1') },
-  { name: 'PriceCharting', url: `https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(words(card, variant))}` },
+export const sold = (card: Card, variant?: string): (Shop & { id: Site })[] => [
+  { id: 'ebay', name: 'eBay sold', url: ebay(words(card, variant), '&LH_Sold=1&LH_Complete=1') },
+  { id: 'pricecharting', name: 'PriceCharting', url: `https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(words(card, variant))}` },
 ];
 
 type Entry = [tcgplayer: number, cardmarket: number, other?: Record<string, [number, number]>];

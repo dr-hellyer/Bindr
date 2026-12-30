@@ -31,7 +31,9 @@ export function Settings({ showTour }: { showTour: () => void }) {
           <option value="tcgplayer">TCGplayer market price</option><option value="cardmarket">Cardmarket trend</option></select></label>
         <label>Currency<select value={state.currency} onChange={(e) => { const v = e.currentTarget.value; update((s) => { s.currency = v; }); }}>
           {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY'].map((c) => <option>{c}</option>)}</select></label>
-        <p class="hint">eBay sold listings and PriceCharting open from a card's details. Neither lets a web app read its prices for free.{PAGE && ' This test page uses prices from 29 December 2026.'}</p>
+        <label>Check prices on<select value={state.check} onChange={(e) => { const v = e.currentTarget.value as typeof state.check; update((s) => { s.check = v; }); }}>
+          <option value="both">Small links to both</option><option value="pricecharting">PriceCharting</option><option value="ebay">eBay sold</option></select></label>
+        <p class="hint">Puts a button for that site on a card's details. It opens the site with the card already searched; prices shown in Bindr still come from the price source.{PAGE && ' This test page uses prices from 29 December 2026.'}</p>
         <fieldset><legend>Languages to scan</legend>
           <div class="langs">{LANGUAGES.filter((l) => !PAGE || PAGE_LANGUAGES.includes(l[0])).map(([id, name, , mb]) => { const on = state.languages.includes(id); return (
             <label class={on ? 'on' : ''}><input type="checkbox" checked={on} disabled={on && state.languages.length === 1} onChange={() => {

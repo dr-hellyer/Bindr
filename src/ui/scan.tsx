@@ -12,7 +12,7 @@ import { inferGrid, snapSize, soloCard } from '../vision/grid';
 import type { Seen } from '../vision/worker';
 import { BackupReminder } from './backup';
 import { AddTo, NewBinder, placeCard, toStack, WrongSize } from './binders';
-import { BigPicture, CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { BigPicture, CardImage, CheckPrice, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { wanted } from './goal';
 import { Picker } from './picker';
 import { copies, places, whereIn } from '../places';
@@ -419,6 +419,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} close={() => setOpen(null)}>
         {openItem.card && <>
           <div class="detail"><BigPicture card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>
+          <CheckPrice card={openItem.card} variant={openItem.slot!.variant!} />
           <Places card={openItem.card} openPage={openPage} />
           <Finishes card={openItem.card} value={openItem.slot!.variant!} change={(variant) => fix(openItem.c.id, { variant })} />
           <PriceLinks card={openItem.card} variant={openItem.slot!.variant!} /></>}

@@ -461,3 +461,4 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .options summary span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .options summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-top: -4px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; } .options[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
 .options .inside { padding: 2px 12px 12px; } .options .by { margin-bottom: 10px; } .options .view { margin: 0; } .options .filters { margin-bottom: 0; }
+.check { margin: 0 0 14px; text-decoration: none; }

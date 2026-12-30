@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { byKey, type Card } from '../catalog';
 import { copies, lookUp, places, whereIn, type Place } from '../places';
 import { state } from '../store';
-import { BigPicture, CardImage, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { BigPicture, CardImage, CheckPrice, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
 
 /** Opens a binder at a page, or a stack, pointing out one card in it if given. */
 export type OpenPage = (id: string, page: number, at?: number) => void;
@@ -33,6 +33,7 @@ export function CardSheet({ card, photo, need, openPage, close }: { card: Card; 
     <Sheet title={card.name} close={close}>
       <div class="detail"><BigPicture card={card} photo={photo} />
         <dl><dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
+      <CheckPrice card={card} variant={need ?? card.variants[0].id} />
       <Places card={card} openPage={openPage} />
       <ul class="copies">{card.variants.map((v) => <li class={own.has(v.id) ? 'mine' : ''}><span>{v.label}{own.has(v.id) && <small>You have it</small>}</span><PriceTag slot={{ card: card.key, variant: v.id }} /></li>)}</ul>
       <PriceLinks card={card} variant={card.variants[0].id} />

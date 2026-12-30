@@ -4,7 +4,7 @@ import { slotPrice, total } from '../prices';
 import { addStack, pile, state, update, type Slot, type Stack } from '../store';
 import { ask } from './ask';
 import { AddTo } from './binders';
-import { BigPicture, CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { BigPicture, CardImage, CheckPrice, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { Picker } from './picker';
 import { Places, type OpenPage } from './places';
 
@@ -108,6 +108,7 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
       {adding && <Picker close={() => setAdding(false)} pick={(slot) => { edit((x) => pile(x, [slot])); setAdding(false); }} />}
       {open && count > 0 && !moving && <Sheet key={open.card} title={nameOfSlot(open)} close={() => setOpen(null)}>
         {card && <><div class="detail"><BigPicture card={card} /><dl><dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
+          <CheckPrice card={card} variant={open.variant ?? card.variants[0].id} />
           <Places card={card} openPage={openPage} />
           <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => {
             const to = { ...open, variant }; if (variant === open.variant) return;
