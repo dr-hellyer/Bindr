@@ -103,7 +103,7 @@ export function cutCard(rgba: Uint8ClampedArray, w: number, h: number, quad: Qua
  * it has next to no colour and is mostly bare paper. In 1,697 reference
  * pictures the few real cards this colourless were at most 0.56 bare.
  */
-export function isPaper(rgba: Uint8ClampedArray, w: number, h: number, quad: Quad): boolean {
+export function isPaper(rgba: Uint8ClampedArray, w: number, h: number, quad: Quad, /** it was a moment ago: don't flicker */ was = false): boolean {
   const W = 32, H = 45, small = cutCard(rgba, w, h, quad, W, H), px: number[][] = [];
   for (let y = 3; y < H - 3; y++) for (let x = 3; x < W - 3; x++) { const o = (y * W + x) * 4; px.push([small[o], small[o + 1], small[o + 2]]); }
   const light = (p: number[]) => p[0] + p[1] + p[2];
@@ -111,8 +111,21 @@ export function isPaper(rgba: Uint8ClampedArray, w: number, h: number, quad: Qua
   const paper = [0, 1, 2].map((k) => Math.max(1, bright.map((p) => p[k]).sort((a, b) => a - b)[bright.length >> 1]));
   const rel = px.map((p) => p.map((v, k) => v / paper[k]));
   const colour = rel.map((p) => Math.max(...p) - Math.min(...p)).sort((a, b) => a - b)[Math.floor(rel.length * 0.9)];
-  return colour < 0.1 && rel.filter((p) => light(p) / 3 > 0.85).length / rel.length > 0.58;
+  return colour < (was ? 0.13 : 0.1) && rel.filter((p) => light(p) / 3 > 0.85).length / rel.length > (was ? 0.5 : 0.58);
 }
+
+/** A thumbnail of one card, evened out for brightness: enough to tell whether another card is there now. */
+export function glance(rgba: Uint8ClampedArray, w: number, h: number, quad: Quad): Float32Array {
+  const W = 10, H = 14, small = cutCard(rgba, w, h, quad, W, H), out = new Float32Array(W * H * 3);
+  let mean = 0, size = 0;
+  for (let i = 0; i < W * H; i++) for (let k = 0; k < 3; k++) mean += out[i * 3 + k] = small[i * 4 + k];
+  mean /= out.length;
+  for (let i = 0; i < out.length; i++) { out[i] -= mean; size += out[i] ** 2; }
+  size = Math.sqrt(size) || 1;
+  return out.map((v) => v / size);
+}
+/** 1 for the same thumbnail, around 0 for unrelated ones. */
+export const alike = (a: Float32Array, b: Float32Array): number => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 
 const MEAN = [0.485, 0.456, 0.406], STD = [0.229, 0.224, 0.225];
 export const EYE = 224;

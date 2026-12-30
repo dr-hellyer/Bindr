@@ -4,9 +4,9 @@ import * as ort from 'onnxruntime-web/webgpu';
 import wasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
 import glueUrl from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
 import { decode, dropCutOff } from './detect';
-import { cropCard, cutCard, EYE, heightOf, isPaper, roll, widthOf, type Quad } from './geometry';
+import { cropCard, cutCard, EYE, glance, heightOf, isPaper, roll, widthOf, type Quad } from './geometry';
 import { Index, settle } from './match';
-import { DIM, Tracker, type Match } from './tracker';
+import { DIM, Tracker, type Match, type Track } from './tracker';
 
 export interface Seen { id: number; quad: Quad; looks: number; matches: Match[]; /** a printed stand-in, not a card */ blank?: boolean }
 export type ToWorker =
@@ -19,7 +19,7 @@ export type FromWorker =
   | { type: 'ready'; device: 'webgpu' | 'wasm' }
   | { type: 'failed'; message: string }
   | { type: 'cuts'; pictures: [id: number, picture: Blob][] }
-  | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number };
+  | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number; /** of which finding the cards */ find: number; /** cards read */ reads: number };
 
 const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
 const CONF = 0.25;
@@ -29,7 +29,7 @@ let index: Index, setOf: Uint16Array, languageOf: Uint8Array, heads: Float32Arra
 let live = new Tracker();
 let gpu = false;
 /** How many cards to fingerprint per live frame; follows the phone's speed. */
-let budget = 3;
+let budget = 4;
 
 /** Downloads with progress, kept by the browser for the next visit. */
 async function fetchAll(base: string, names: string[]): Promise<ArrayBuffer[]> {
@@ -124,7 +124,7 @@ async function detect(bitmap: ImageBitmap, side: number) {
   const res = await detector.run({ x: new ort.Tensor('float32', x, [1, 3, ch, cw]) });
   const out = res[detector.outputNames[0]];
   const data = (await out.getData()) as Float32Array;
-  return dropCutOff(decode(data, cw / 4, ch / 4, gain, CONF), w, h);
+  return { boxes: dropCutOff(decode(data, cw / 4, ch / 4, gain, CONF), w, h), px, cw, ch, gain };
 }
 
 /** Unit fingerprints of n straightened cards. */
@@ -140,8 +140,8 @@ async function fingerprint(x: Float32Array, n: number): Promise<Float32Array[]> 
   });
 }
 
-/** Chance that a card was read the right way up. heads = 256 x 513, then 4 x 257. */
-function upright(v: Float32Array): number {
+/** Chance that a card was read the right way up, and the quarter turns that would put it right. heads = 256 x 513, then 4 x 257. */
+function upright(v: Float32Array): { p: number; turn: number } {
   const hidden = new Float32Array(256);
   for (let r = 0; r < 256; r++) {
     let s = heads[r * 513 + 512];
@@ -154,7 +154,7 @@ function upright(v: Float32Array): number {
     return s;
   });
   const top = Math.max(...logits), e = logits.map((l) => Math.exp(l - top));
-  return e[0] / (e[0] + e[1] + e[2] + e[3]);
+  return { p: e[0] / (e[0] + e[1] + e[2] + e[3]), turn: logits.indexOf(top) };
 }
 
 let last: Tracker | undefined;
@@ -173,27 +173,47 @@ async function cut(only?: number) {
   post({ type: 'cuts', pictures });
 }
 
+const scaled = (q: Quad, by: number) => q.map(([x, y]) => [x * by, y * by]) as Quad;
+/** The last frame had nothing left to read. */
+let resting = false;
+
 async function frame(bitmap: ImageBitmap, still: boolean) {
   const t0 = performance.now();
   const { width: w, height: h } = bitmap;
   const tracker = still ? new Tracker() : live;
-  tracker.update(await detect(bitmap, still ? 1280 : gpu ? 960 : 736));
+  // following a page already read needs less detail than reading one
+  const calm = !still && tracker.tracks.length > 0 && tracker.tracks.length <= 12 && resting;
+  const { boxes, px, cw, ch, gain } = await detect(bitmap, still ? 1280 : calm ? 640 : gpu ? 800 : 736);
+  tracker.update(boxes);
+  const paper = (t: Track) => isPaper(px, cw, ch, scaled(t.quad, gain), t.blank);
+  for (const t of tracker.tracks) if (!t.missed) {
+    tracker.paper(t, paper(t));
+    t.view = glance(px, cw, ch, scaled(roll(t.quad, t.turn), gain));
+  }
 
   if (!canvas || canvas.width !== w || canvas.height !== h) canvas = new OffscreenCanvas(w, h);
   const g = canvas.getContext('2d', { willReadFrequently: true })!;
   g.drawImage(bitmap, 0, 0);
   bitmap.close();
   last = tracker;
-  const rgba = g.getImageData(0, 0, w, h).data;
 
   const t1 = performance.now();
-  const due = tracker.due(still ? 60 : budget);
+  const due = tracker.due(still ? 60 : budget, t1);
+  resting = !due.length;
+  let reads = 0;
   const size = 3 * EYE * EYE;
   const run = async (jobs: Quad[]) => {
     const all: Float32Array[] = [];
     for (let i = 0; i < jobs.length; i += 4) {
       const part = jobs.slice(i, i + 4), x = new Float32Array(part.length * size);
-      part.forEach((q, k) => cropCard(rgba, w, h, q, x, k * size));
+      part.forEach((q, k) => {
+        // fetching pixels is slow on a phone: only those of this card
+        const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
+        const l = Math.max(0, Math.floor(Math.min(...xs)) - 2), u = Math.max(0, Math.floor(Math.min(...ys)) - 2);
+        const cw = Math.max(2, Math.min(w, Math.ceil(Math.max(...xs)) + 2) - l), ch = Math.max(2, Math.min(h, Math.ceil(Math.max(...ys)) + 2) - u);
+        cropCard(g.getImageData(l, u, cw, ch).data, cw, ch, q.map(([a, b]) => [a - l, b - u]) as Quad, x, k * size);
+      });
+      reads += part.length;
       all.push(...(await fingerprint(x, part.length)));
     }
     return all;
@@ -201,34 +221,36 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
   // a card wider than it is tall is lying on its side
   for (const t of due) if (!t.looks) t.turn = widthOf(t.quad) > heightOf(t.quad) * 1.1 ? 1 : 0;
   const prints = await run(due.map((t) => roll(t.quad, t.turn)));
-  const odd = due.map((_, i) => i).filter((i) => upright(prints[i]) < 0.5 && due[i].looks < 3);
+  const ways = prints.map(upright);
+  // a placeholder has no way up
+  const odd = due.map((_, i) => i).filter((i) => ways[i].p < 0.5 && due[i].looks < 2 && !due[i].blank);
   if (odd.length) {
-    const tries = odd.flatMap((i) => [1, 2, 3].map((by) => ({ i, turn: (due[i].turn + by) % 4 })));
-    const got = await run(tries.map((j) => roll(due[j.i].quad, j.turn)));
-    const best = new Map(odd.map((i) => [i, upright(prints[i])]));
-    tries.forEach((j, k) => {
-      const p = upright(got[k]);
-      if (p > best.get(j.i)!) { best.set(j.i, p); due[j.i].turn = j.turn; prints[j.i] = got[k]; }
+    const got = await run(odd.map((i) => roll(due[i].quad, (due[i].turn + ways[i].turn) % 4)));
+    odd.forEach((i, k) => {
+      if (upright(got[k]).p <= ways[i].p) return;
+      const t = due[i];
+      t.turn = (t.turn + ways[i].turn) % 4; prints[i] = got[k];
+      t.view = glance(px, cw, ch, scaled(roll(t.quad, t.turn), gain));
     });
   }
   due.forEach((t, i) => {
     tracker.look(t, prints[i]);
     t.matches = index.search(t.sum);
     // a real card this pale would still match its own picture closely
-    t.blank = (t.matches[0]?.sim ?? 0) < 0.85 && isPaper(rgba, w, h, t.quad);
+    t.blank = (t.matches[0]?.sim ?? 0) < 0.85 && paper(t);
     if (t.blank) t.matches = [];
   });
   if (!still && due.length) {
     const each = (performance.now() - t1) / due.length;
     // spend about as long reading cards as finding them
-    budget = Math.max(1, Math.min(9, Math.round(Math.max(150, t1 - t0) / each)));
+    budget = Math.max(1, Math.min(9, Math.round(Math.max(250, t1 - t0) / each)));
   }
 
   const shown = tracker.tracks.filter((t) => t.missed <= 1);
   const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf);
   post({
-    type: 'seen', width: w, height: h, ms: performance.now() - t0,
-    cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.looks, matches: settled.get(t) ?? [], blank: t.blank && !t.doubt })),
+    type: 'seen', width: w, height: h, ms: performance.now() - t0, find: t1 - t0, reads,
+    cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.blank ? Math.max(1, t.looks) : t.looks, matches: settled.get(t) ?? [], blank: t.blank && !t.doubt })),
   });
 }
 

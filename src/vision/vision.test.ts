@@ -156,6 +156,21 @@ describe('tracking', () => {
     expect(t.tracks.map((c) => c.doubt)).toEqual([false, true, true]);
     expect(t.due(2).map((c) => c.doubt)).toEqual([true, true]);
   });
+  it('stops reading once every card is known, until one looks different', () => {
+    const t = new Tracker(), two = [0, 1].map((i) => ({ score: 1, quad: box(i * 100, 0) })), a = Float32Array.of(1, 0), b = Float32Array.of(0, 1);
+    t.update(two);
+    for (const c of t.tracks) { c.view = a; for (let i = 0; i < 2; i++) t.look(c, unit(0)); c.matches = [{ card: 0, sim: 0.9 }]; }
+    expect(t.due(9, 100)).toEqual([]);
+    t.tracks[1].view = b; expect(t.due(9, 200)).toEqual([t.tracks[1]]);
+    t.tracks[1].view = a; expect(t.due(9, 5000)).toHaveLength(1); // now and then, to be safe
+  });
+  it('reads placeholders last, and only once', () => {
+    const t = new Tracker(); t.update([0, 1].map((i) => ({ score: 1, quad: box(i * 100, 0) })));
+    const [p, c] = t.tracks; t.paper(p, true); expect(p.blank).toBe(true);
+    expect(t.due(2)).toEqual([c, p]);
+    t.look(p, unit(3)); expect(t.due(2)).toEqual([c]);
+    t.paper(p, false); expect(p.blank).toBe(false); expect(t.due(2)).toContain(p); // a card was put in
+  });
   it('doubts the old cards when a page with another layout appears', () => {
     const t = new Tracker(); t.update([{ score: 1, quad: box(0, 0) }]); t.look(t.tracks[0], unit(0));
     t.update([0, 1, 2, 3].map((i) => ({ score: 1, quad: box(i * 100, 0) })));

@@ -11,7 +11,7 @@ type SeenMessage = Extract<FromWorker, { type: 'seen' }>;
 /** One scanner for the life of the page: loading it is the slow part. */
 class Scanner {
   status: Status = { state: 'idle' };
-  /** milliseconds the last live frame took */ pace = 0;
+  /** milliseconds lately: finding the cards in a frame, and reading one card */ pace = { find: 0, read: 0 };
   onStatus: () => void = () => {};
   private worker?: Worker;
   private tryGpu = true;
@@ -27,7 +27,7 @@ class Scanner {
         this.set({ state: 'loading', share: data.done / data.total });
         if (data.done >= data.total) this.watch();
       } else if (data.type === 'ready') { clearTimeout(this.watchdog); this.set({ state: 'ready', device: data.device }); }
-      else if (data.type === 'seen') { this.pace = data.ms; this.waiting.shift()?.done(data); }
+      else if (data.type === 'seen') { this.pace = { find: data.find, read: data.reads ? (data.ms - data.find) / data.reads : this.pace.read }; this.waiting.shift()?.done(data); }
       else if (data.type === 'cuts') this.cutting.shift()?.(new Map(data.pictures));
       else this.fail(data.message);
     };

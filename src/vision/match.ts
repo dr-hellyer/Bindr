@@ -1,35 +1,56 @@
+import { SCAN } from './scan';
 import { DIM, type Match, type Track } from './tracker';
 
 /** How build-models.py scaled the stored numbers. */
 export const SCALE = 508;
 
+/** The query's numbers are stored as whole ones, this many to 1. */
+const FINE = 8192, PAGE = 65536;
+
 /** Every reference picture's fingerprint, 8 bits a number, and the card it shows. */
 export class Index {
-  constructor(readonly packs: { vectors: Int8Array; cards: Uint16Array; /** added to its card numbers */ from: number }[]) {}
+  private readonly cards: Uint32Array;
+  private readonly memory: WebAssembly.Memory;
+  private readonly scan: (vectors: number, count: number, query: number, out: number) => void;
+  private readonly at: { query: number; out: number };
+
+  constructor(packs: { vectors: Int8Array; cards: Uint16Array; /** added to its card numbers */ from: number }[]) {
+    const count = packs.reduce((n, p) => n + p.cards.length, 0);
+    const made = new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(atob(SCAN), (c) => c.charCodeAt(0)))).exports as any;
+    this.memory = made.memory; this.scan = made.scan;
+    this.at = { query: count * DIM, out: (count + 2) * DIM };
+    this.memory.grow(Math.ceil((this.at.out + count * 4) / PAGE));
+    this.cards = new Uint32Array(count);
+    let row = 0;
+    for (const { vectors, cards, from } of packs) {
+      new Int8Array(this.memory.buffer).set(vectors.subarray(0, cards.length * DIM), row * DIM);
+      for (const c of cards) this.cards[row++] = c + from;
+    }
+  }
 
   search(query: Float32Array, top = 8): Match[] {
     let norm = 0;
     for (let i = 0; i < DIM; i++) norm += query[i] ** 2;
-    const q = new Float32Array(DIM), k = 1 / (Math.sqrt(norm || 1) * SCALE);
-    for (let i = 0; i < DIM; i++) q[i] = query[i] * k;
+    const q = new Int16Array(this.memory.buffer, this.at.query, DIM), k = FINE / Math.sqrt(norm || 1), { cards } = this;
+    for (let i = 0; i < DIM; i++) q[i] = Math.round(query[i] * k);
+    this.scan(0, cards.length, this.at.query, this.at.out);
+    const sims = new Int32Array(this.memory.buffer, this.at.out, cards.length);
     const best = new Map<number, number>();
-    let floor = -1;
-    for (const { vectors, cards, from } of this.packs) for (let r = 0, o = 0; r < cards.length; r++, o += DIM) {
-      let s = 0;
-      for (let i = 0; i < DIM; i += 4)
-        s += q[i] * vectors[o + i] + q[i + 1] * vectors[o + i + 1] + q[i + 2] * vectors[o + i + 2] + q[i + 3] * vectors[o + i + 3];
+    let floor = -Infinity;
+    for (let r = 0; r < cards.length; r++) {
+      const s = sims[r];
       if (s <= floor) continue;
-      const card = cards[r] + from, had = best.get(card);
+      const card = cards[r], had = best.get(card);
       if (had !== undefined && had >= s) continue;
       best.set(card, s);
       if (best.size > top) {
         let low = Infinity, who = -1;
         for (const [c, v] of best) if (v < low) { low = v; who = c; }
         best.delete(who);
-        floor = Math.min(...best.values());
       }
+      if (best.size === top) floor = Math.min(...best.values());
     }
-    return [...best].map(([card, sim]) => ({ card, sim })).sort((a, b) => b.sim - a.sim);
+    return [...best].map(([card, s]) => ({ card, sim: s / (FINE * SCALE) })).sort((a, b) => b.sim - a.sim);
   }
 }
 
