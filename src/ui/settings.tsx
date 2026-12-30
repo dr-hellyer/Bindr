@@ -6,7 +6,10 @@ import { openBackup, saveBackup } from '../backup';
 import { ask } from './ask';
 import { lastBackup, SAVED } from './backup';
 import { DexImage } from './bits';
-import { state, update, type Source } from '../store';
+import { state, update, type Source, type Holds } from '../store';
+
+const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+const what = (h: Holds) => count(h.binders.length, 'binder') + (h.stacks.length ? ` and ${count(h.stacks.length, 'stack')}` : '');
 
 export function Settings({ showTour }: { showTour: () => void }) {
   const [note, setNote] = useState('');
@@ -15,9 +18,9 @@ export function Settings({ showTour }: { showTour: () => void }) {
     if (!file) return;
     try {
       const { state: s, use } = await openBackup(file);
-      if (state.binders.length && !(await ask(`Replace your ${state.binders.length} binders with the ${s.binders.length} in this file?`, 'Replace'))) return;
+      if ((state.binders.length || state.stacks.length) && !(await ask(`Replace your ${what(state)} with the ${what(s)} in this file?`, 'Replace'))) return;
       await use();
-      setNote(`Restored ${s.binders.length} binders.`);
+      setNote(`Restored ${what(s)}.`);
     } catch (e) { setNote(e instanceof SyntaxError ? 'That file is not a Bindr backup.' : (e as Error).message); }
   };
   return (
@@ -42,7 +45,7 @@ export function Settings({ showTour }: { showTour: () => void }) {
               <span class="look">{id === 'name' ? <b>Aa</b> : <><DexImage dex={6} kind={id} /><DexImage dex={9} kind={id} missing /></>}</span>{text}</label>))}</div></fieldset>
         <p class="hint">Pokémon you don't have yet show as silhouettes. On the Pokédex page you can switch between list and grid, or track sets instead.</p>
         <h2>Backup</h2>
-        <p class="hint">Your binders are kept in this browser only. Save a copy now and then, or to move to another phone. {lastBackup() && <b>{lastBackup()}</b>}</p>
+        <p class="hint">Your cards are kept in this browser only. Save a copy now and then, or to move to another phone. {lastBackup() && <b>{lastBackup()}</b>}</p>
         <div class="row"><button class="btn" onClick={save}>Save backup</button>
           <label class="btn quiet file">Restore backup<input type="file" accept="application/json,.json" onChange={(e) => { load(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
         {note && <p role="status">{note}</p>}

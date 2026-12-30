@@ -2,10 +2,10 @@
 // backup file holds and says when there is something worth saving again.
 import { fromText, keepPhotos, readPhoto, toText } from './photos';
 import { PAGE } from './site';
-import { parseState, photosUsed, state, update, type Binder, type State } from './store';
+import { held, parseState, photosUsed, state, update, type Holds, type State } from './store';
 
 /** What the last backup held. Kept beside the binders, not in the backup itself. */
-export interface Saved { /** when, or null if there never was one */ at: number | null; /** the binders then */ mark: string; /** every card then */ cards: string[];
+export interface Saved { /** when, or null if there never was one */ at: number | null; /** the binders and stacks then */ mark: string; /** every card then */ cards: string[];
   /** when the first change after it was noticed */ since?: number; /** "Later" was tapped: quiet until then, or until many more cards */ quiet?: { until: number; fresh: number } }
 export interface Unsaved { changed: boolean; /** cards added since */ fresh: number }
 
@@ -13,19 +13,20 @@ const KEY = 'bindr-backup', DAY = 86_400_000;
 /** About a page of cards is worth a reminder; less than that, only once it has waited a few days. */
 const MANY = 9, WAIT = 3 * DAY, MORE = 27;
 
-const cardsIn = (binders: Binder[]) => binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((s) => (!s || s.missing ? [] : [s.card ? `${s.card} ${s.variant ?? ''}` : `? ${s.manual?.name ?? s.photo ?? ''}`]));
-function markOf(binders: Binder[]): string {
-  let a = 5381, b = 52711; const t = JSON.stringify(binders);
+const cardsIn = (h: Holds) => held(h).flatMap(({ slot: s, count }) => Array<string>(count).fill(s.card ? `${s.card} ${s.variant ?? ''}` : `? ${s.manual?.name ?? s.photo ?? ''}`));
+function markOf({ binders, stacks }: Holds): string {
+  // without stacks, the same mark as before there were any
+  let a = 5381, b = 52711; const t = JSON.stringify(stacks.length ? [binders, stacks] : binders);
   for (let i = 0; i < t.length; i++) { const c = t.charCodeAt(i); a = (a * 33) ^ c; b = (b * 31) ^ c; }
   return `${t.length}.${a >>> 0}.${b >>> 0}`;
 }
-export const savedNow = (binders: Binder[], at: number | null): Saved => ({ at, mark: markOf(binders), cards: cardsIn(binders) });
+export const savedNow = (h: Holds, at: number | null): Saved => ({ at, mark: markOf(h), cards: cardsIn(h) });
 
-export function unsaved(binders: Binder[], saved: Saved | null): Unsaved {
-  if (saved ? saved.mark === markOf(binders) : !binders.length) return { changed: false, fresh: 0 };
+export function unsaved(h: Holds, saved: Saved | null): Unsaved {
+  if (saved ? saved.mark === markOf(h) : !h.binders.length && !h.stacks.length) return { changed: false, fresh: 0 };
   const left = new Map<string, number>();
   for (const c of saved?.cards ?? []) left.set(c, (left.get(c) ?? 0) + 1);
-  const fresh = cardsIn(binders).filter((c) => { const n = left.get(c) ?? 0; if (n) left.set(c, n - 1); return !n; }).length;
+  const fresh = cardsIn(h).filter((c) => { const n = left.get(c) ?? 0; if (n) left.set(c, n - 1); return !n; }).length;
   return { changed: true, fresh };
 }
 export function isDue(u: Unsaved, saved: Saved | null, now: number): boolean {
@@ -36,20 +37,20 @@ export function isDue(u: Unsaved, saved: Saved | null, now: number): boolean {
 
 export const readSaved = (): Saved | null => { try { return JSON.parse(localStorage.getItem(KEY) ?? 'null'); } catch { return null; } };
 const write = (s: Saved) => { try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked: it asks again next time */ } };
-export const markSaved = (at: number | null = Date.now()) => write(savedNow(state.binders, at));
+export const markSaved = (at: number | null = Date.now()) => write(savedNow(state, at));
 const none = (): Saved => ({ at: null, mark: '', cards: [] });
 
 export function status(now = Date.now()): Unsaved & { due: boolean; at: number | null } {
   let saved = readSaved();
-  const u = unsaved(state.binders, saved);
+  const u = unsaved(state, saved);
   if (u.changed && !saved?.since) write(saved = { ...(saved ?? none()), since: now });
   return { ...u, due: isDue(u, saved, now), at: saved?.at ?? null };
 }
-export const later = (now = Date.now()) => write({ ...(readSaved() ?? none()), quiet: { until: now + DAY, fresh: unsaved(state.binders, readSaved()).fresh } });
+export const later = (now = Date.now()) => write({ ...(readSaved() ?? none()), quiet: { until: now + DAY, fresh: unsaved(state, readSaved()).fresh } });
 
 const apple = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
-/** Hands the person a file with every binder and its pictures. */
+/** Hands the person a file with every binder, stack and picture. */
 export async function saveBackup(): Promise<'saved' | 'cancelled' | 'failed'> {
   const holds = state, filename = `bindr-${new Date().toLocaleDateString('en-CA')}.json`;
   try {
@@ -68,7 +69,7 @@ export async function saveBackup(): Promise<'saved' | 'cancelled' | 'failed'> {
       setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
     }
   } catch (e) { return (e as Error)?.name === 'AbortError' ? 'cancelled' : 'failed'; }
-  write(savedNow(holds.binders, Date.now()));
+  write(savedNow(holds, Date.now()));
   return 'saved';
 }
 /** On an iPhone or iPad the share sheet, which can save to Files: an app on the home screen can't always download. */

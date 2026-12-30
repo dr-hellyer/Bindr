@@ -1,13 +1,13 @@
 import { useMemo, useState } from 'preact/hooks';
 import { byDex, byKey, languageName, loaded, nameOf, plain, sets, species, type Card } from '../catalog';
-import { state, update } from '../store';
+import { held, state, update } from '../store';
 import { CardSheet, type OpenPage } from './places';
 import { SetView, Sets } from './sets';
 import { CardImage, DexImage, setName, Sheet } from './bits';
 
 export function ownedCards(): Map<string, number> {
   const n = new Map<string, number>();
-  for (const b of state.binders) for (const p of b.pages) for (const s of p.slots) if (s?.card) n.set(s.card, (n.get(s.card) ?? 0) + 1);
+  for (const { slot: { card }, count } of held(state)) if (card) n.set(card, (n.get(card) ?? 0) + count);
   return n;
 }
 

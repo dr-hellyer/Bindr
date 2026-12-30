@@ -18,7 +18,7 @@ export function BackupReminder() {
   return (
     <section class="remind" aria-label="Backup reminder">
       <p><b>{at.fresh ? `${cards(at.fresh)} not backed up` : 'Changes not backed up'}</b>
-        <small>Your binders are stored in this browser only. Save a copy in case your phone or browser loses them.</small></p>
+        <small>Your cards are stored in this browser only. Save a copy in case your phone or browser loses them.</small></p>
       {failed && <p class="error" role="alert">The backup was not saved. Please try again.</p>}
       <div><button class="btn" disabled={busy} onClick={async () => {
         setBusy(true); setFailed(false);
@@ -33,7 +33,7 @@ export function BackupReminder() {
 /** For Settings: when the last backup was, and what it lacks. */
 export function lastBackup(): string {
   const { at, changed, fresh } = status();
-  if (!at) return state.binders.length ? 'You have not saved a backup yet.' : '';
+  if (!at) return state.binders.length || state.stacks.length ? 'You have not saved a backup yet.' : '';
   const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(at).setHours(0, 0, 0, 0)) / 86_400_000);
   const when = days <= 0 ? 'today' : days === 1 ? 'yesterday' : `on ${new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}`;
   return `Last backup ${when}. ${!changed ? 'Everything is in it.' : fresh ? `${cards(fresh)} added since.` : 'You have made changes since.'}`;

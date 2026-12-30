@@ -1,0 +1,106 @@
+import { useEffect, useState } from 'preact/hooks';
+import { byKey, plain } from '../catalog';
+import { slotPrice, total } from '../prices';
+import { addStack, pile, state, update, type Slot, type Stack } from '../store';
+import { ask } from './ask';
+import { AddTo } from './binders';
+import { BigPicture, CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { Picker } from './picker';
+import { Places, type OpenPage } from './places';
+
+const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
+export const size = (x: Stack) => x.items.reduce((n, i) => n + i.count, 0);
+/** Worth of every copy. */
+export const stackWorth = (xs: Stack[]) => total(xs.flatMap((x) => x.items).flatMap(({ slot, count }) => Array(count).fill(slotPrice(slot, (k) => byKey.get(k)))));
+const nameOfSlot = (s: Slot) => byKey.get(s.card ?? '')?.name ?? s.manual?.name ?? 'Unknown card';
+
+export function NewStack({ close, done }: { close: () => void; done: (id: string) => void }) {
+  return (
+    <Sheet title="New stack" close={close}>
+      <form class="form" onSubmit={(e) => { e.preventDefault(); done(addStack(String(new FormData(e.currentTarget).get('name') ?? ''))); }}>
+        <label>Name<input name="name" placeholder="Bulk box, trades, doubles…" autocomplete="off" /></label>
+        <p class="hint">A stack counts cards that aren’t in a binder. It has no pages or pockets.</p>
+        <button class="btn">Create stack</button>
+      </form>
+    </Sheet>
+  );
+}
+
+export function StackList({ open }: { open: (id: string) => void }) {
+  return (
+    <ul class="shelf">{state.stacks.map((x) => { const n = size(x); return (
+      <li><button onClick={() => open(x.id)}>
+        <span class="heap">{x.items.slice(0, 3).reverse().map(({ slot }) => <i><CardImage card={byKey.get(slot.card ?? '')} name={slot.manual?.name} /></i>)}</span>
+        <span class="about"><b>{x.name}</b><small>{plural(n, 'card')}{x.items.length !== n && ` · ${x.items.length.toLocaleString()} different`}</small></span>
+        <span class="price">{n ? stackWorth([x]).text : ''}</span></button></li>); })}</ul>
+  );
+}
+
+const SORTS = [['new', 'Newest first'], ['name', 'Name'], ['price', 'Price'], ['count', 'Most copies']] as const;
+
+export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack; /** a card to point out */ spot?: number; back: () => void; scan: () => void; openPage: OpenPage }) {
+  const [text, setText] = useState('');
+  const [sort, setSort] = useState<(typeof SORTS)[number][0]>('new');
+  const [show, setShow] = useState(Math.max(100, (spot ?? 0) + 20));
+  const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<Slot | null>(null);
+  const [moving, setMoving] = useState<Slot | null>(null);
+  useEffect(() => { if (spot !== undefined) document.querySelector('.stack li.here')?.scrollIntoView({ block: 'center' }); }, [spot]);
+  const edit = (f: (x: Stack) => void) => update((s) => f(s.stacks.find((x) => x.id === stack.id)!));
+  const sum = stackWorth([stack]), n = size(stack);
+  const price = (s: Slot) => slotPrice(s, (k) => byKey.get(k))?.amount ?? -1;
+  const words = plain(text).split(/\s+/).filter(Boolean);
+  const list = stack.items.map((i, at) => ({ ...i, at })).filter(({ slot }) => {
+    const c = byKey.get(slot.card ?? ''), hay = plain(c ? `${c.name} ${c.number} ${setName(c)}` : `${slot.manual?.name} ${slot.manual?.set}`);
+    return words.every((w) => hay.includes(w));
+  });
+  if (sort === 'name') list.sort((a, b) => nameOfSlot(a.slot).localeCompare(nameOfSlot(b.slot)));
+  if (sort === 'price') list.sort((a, b) => price(b.slot) - price(a.slot));
+  if (sort === 'count') list.sort((a, b) => b.count - a.count);
+  const less = async (slot: Slot, count: number) => {
+    if (count === 1 && !(await ask(`Take ${nameOfSlot(slot)} out of ${stack.name}?`, 'Take out'))) return;
+    edit((x) => pile(x, [slot], -1)); if (count === 1) setOpen(null);
+  };
+  const card = byKey.get(open?.card ?? ''), count = open ? stack.items.find((i) => i.slot.card === open.card && i.slot.variant === open.variant && i.slot.manual?.name === open.manual?.name)?.count ?? 0 : 0;
+  const Counter = ({ slot, count }: { slot: Slot; count: number }) => (
+    <span class="counter"><button aria-label={`One less ${nameOfSlot(slot)}`} onClick={() => less(slot, count)}>−</button><b>{count}</b>
+      <button aria-label={`One more ${nameOfSlot(slot)}`} onClick={() => edit((x) => pile(x, [slot]))}>+</button></span>);
+  return (
+    <main class="screen">
+      <header class="top"><button class="back" onClick={back} aria-label="All stacks">‹</button><h1>{stack.name}</h1>
+        <button class="btn quiet small" onClick={() => setEditing(true)}>Edit</button></header>
+      {n > 0 && <p class="worth"><b>{sum.text}</b> across {plural(n, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
+      <div class="row stack-add"><button class="btn" onClick={() => { update((s) => { s.target = stack.id; }); scan(); }}>Scan cards in</button>
+        <button class="btn quiet" onClick={() => setAdding(true)}>Pick a card</button></div>
+      {!n && <p class="hint">Nothing here yet. Lay cards out side by side and scan them all at once, or show the camera one at a time.</p>}
+      {stack.items.length > 5 && <div class="filters">
+        <input type="search" placeholder="Name, number or set" aria-label="Search this stack" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+        <select class="full" aria-label="Order" value={sort} onChange={(e) => setSort(e.currentTarget.value as typeof sort)}>{SORTS.map(([v, t]) => <option value={v}>{t}</option>)}</select></div>}
+      {words.length > 0 && !list.length && <p class="count">No card in this stack matches.</p>}
+      <ul class="stack">{list.slice(0, show).map(({ slot, count, at }) => { const c = byKey.get(slot.card ?? ''), v = c && c.variants.length > 1 && c.variants.find((x) => x.id === slot.variant); return (
+        <li key={`${slot.card ?? slot.manual?.name} ${slot.variant}`} class={at === spot ? 'here' : ''}>
+          <button class="who" onClick={() => setOpen(slot)}><span class="thumb"><CardImage card={c} name={slot.manual?.name} /></span>
+            <span><b>{nameOfSlot(slot)}</b><small>{c ? `${setName(c)} · ${c.number}` : slot.manual?.set}{v && ` · ${v.label}`}</small><PriceTag slot={slot} /></span></button>
+          <Counter slot={slot} count={count} /></li>); })}</ul>
+      {list.length > show && <button class="btn quiet wide" onClick={() => setShow(show + 100)}>Show more</button>}
+      {adding && <Picker close={() => setAdding(false)} pick={(slot) => { edit((x) => pile(x, [slot])); setAdding(false); }} />}
+      {open && count > 0 && !moving && <Sheet key={open.card} title={nameOfSlot(open)} close={() => setOpen(null)}>
+        {card && <><div class="detail"><BigPicture card={card} /><dl><dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
+          <Places card={card} openPage={openPage} />
+          <Finishes card={card} value={open.variant ?? card.variants[0].id} change={(variant) => {
+            const to = { ...open, variant }; if (variant === open.variant) return;
+            edit((x) => { pile(x, [open], -count); pile(x, [to], count); }); setOpen(to);
+          }} /><PriceLinks card={card} variant={open.variant ?? ''} /></>}
+        <div class="copies-row"><b>In this stack</b><Counter slot={open} count={count} /></div>
+        <button class="btn quiet wide" onClick={() => setMoving(open)}>Move one to a binder</button>
+      </Sheet>}
+      {moving && <AddTo card={byKey.get(moving.card ?? '') ?? null} slot={moving} photo={Promise.resolve(undefined)} not={stack.id} close={() => setMoving(null)}
+        done={() => { edit((x) => pile(x, [moving], -1)); setMoving(null); setOpen(null); }} />}
+      {editing && <Sheet title="Edit stack" close={() => setEditing(false)}>
+        <form class="form" onSubmit={(e) => { e.preventDefault(); const name = String(new FormData(e.currentTarget).get('name')).trim(); if (name) edit((x) => { x.name = name; }); setEditing(false); }}>
+          <label>Name<input name="name" defaultValue={stack.name} required /></label><button class="btn">Save name</button></form>
+        <div class="row"><button class="btn quiet danger" onClick={async () => { if (await ask(`Delete ${stack.name}${n ? ` and its ${plural(n, 'card')}` : ''}?`, 'Delete stack')) { back(); update((s) => { s.stacks = s.stacks.filter((x) => x.id !== stack.id); if (s.target === stack.id) s.target = null; }); } }}>Delete stack</button></div></Sheet>}
+    </main>
+  );
+}

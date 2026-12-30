@@ -2,14 +2,15 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { byKey, nameOf, type Card } from '../catalog';
 import { dexOf, spotFor } from '../order';
 import { slotPrice, total } from '../prices';
-import { addBinder, emptyPage, plan, resized, state, update, type Binder, type Slot } from '../store';
+import { addBinder, emptyPage, held, pile, plan, resized, state, update, type Binder, type Slot } from '../store';
 import { SIZES } from '../vision/grid';
 import { GoalBox } from './goal';
 import { Swipe } from './swipe';
 import { BigPicture, CardImage, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
-import { LookUp } from './places';
+import { LookUp, type OpenPage } from './places';
+import { NewStack, size, StackList, StackView, stackWorth } from './stacks';
 import { ask } from './ask';
 import { BackupReminder } from './backup';
 import { Picker } from './picker';
@@ -145,11 +146,13 @@ function PocketPicker({ binder, card, slot, close, put }: { binder: Binder; card
 }
 
 /** Puts one scanned card into a binder, whatever else is on the page it was seen on. */
-export function AddTo({ card, slot, photo, start, close, done }: {
+export function AddTo({ card, slot, photo, start, not, close, done }: {
+  /** a stack it is being taken out of: only binders then */ not?: string;
   /** the binder, when it is already chosen */ start?: string;
   card: Card | null; slot: Slot; photo: Promise<Blob | undefined>; close: () => void; done: (text: string, binder: string, page: number) => void;
 }) {
   const [making, setMaking] = useState(false);
+  const [stacking, setStacking] = useState(false);
   const [into, setInto] = useState(start ?? '');
   const binder = state.binders.find((b) => b.id === into);
   if (making) return <NewBinder close={() => setMaking(false)} done={(id) => { setMaking(false); setInto(id); }} />;
@@ -158,8 +161,9 @@ export function AddTo({ card, slot, photo, start, close, done }: {
     done(at.text, into, at.page);
   }} />;
   const list = state.binders.map((b) => ({ b, spot: spotFor(b, card, slot.variant), have: card ? slotsOf(b).filter((s) => s.card === card.key).length : 0 }));
-  // a binder keeping a pocket for this card comes first
   list.sort((x, y) => Number(y.spot.why === 'kept') - Number(x.spot.why === 'kept'));
+  const stacks = state.stacks.filter((x) => x.id !== not), stackIt = (id: string) => done(toStack(id, [slot]), id, 0);
+  if (stacking) return <NewStack close={() => setStacking(false)} done={stackIt} />;
   return (
     <Sheet title={`Add ${card?.name ?? slot.manual!.name}`} close={close}>
       <div class="choices">
@@ -167,17 +171,33 @@ export function AddTo({ card, slot, photo, start, close, done }: {
           <small>{spot.why === 'kept' ? `Replaces its placeholder, page ${spot.page + 1}` : spot.why === 'free' ? `First empty pocket, page ${spot.page + 1}` : 'Starts a new page'}{have > 0 && ` · you have ${have}`}</small></button>)}
         <button class={list.length ? 'btn quiet' : 'btn'} onClick={() => setMaking(true)}>New binder</button>
       </div>
+      {!not && <><h3 class="or-stack">Or a stack</h3><div class="choices">
+        {stacks.map((x) => <button class="btn quiet to" onClick={() => stackIt(x.id)}><b>{x.name}</b><small>{plural(size(x), 'card')}</small></button>)}
+        <button class="btn quiet" onClick={() => setStacking(true)}>New stack</button></div></>}
     </Sheet>
   );
 }
 
-export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => void }) {
+/** Adds cards to a stack and says so. */
+export function toStack(id: string, slots: Slot[]): string {
+  let text = '';
+  update((s) => { const x = s.stacks.find((y) => y.id === id)!; pile(x, slots); s.target = id;
+    text = `Added ${slots.length === 1 ? byKey.get(slots[0].card ?? '')?.name ?? slots[0].manual?.name : plural(slots.length, 'card')} to ${x.name}.`; });
+  return text;
+}
+
+export function Binders({ open, setOpen, scan }: { open: Open; setOpen: (o: Open) => void; scan: () => void }) {
   const [adding, setAdding] = useState(false);
   const binder = open && state.binders.find((b) => b.id === open.binder);
   if (binder) return <BinderView key={binder.id} binder={binder} page={Math.min(open!.page, binder.pages.length)} spot={open!.at}
     go={(page) => setOpen({ binder: binder.id, page })} back={() => setOpen(null)} />;
-  const all = state.binders.flatMap(slotsOf), sum = worth(all);
-  const shelf = (
+  const openPage: OpenPage = (id, page, at) => setOpen({ binder: id, page, at });
+  const stack = open && state.stacks.find((x) => x.id === open.binder);
+  if (stack) return <StackView key={stack.id} stack={stack} spot={open!.at} back={() => { setOpen(null); update((s) => { s.shelf = 'stacks'; }); }} scan={scan} openPage={openPage} />;
+  const stacks = state.shelf === 'stacks', any = held(state).length > 0;
+  const all = state.binders.flatMap(slotsOf), sum = stacks ? stackWorth(state.stacks) : worth(all), n = stacks ? state.stacks.reduce((m, x) => m + size(x), 0) : all.length;
+  const add = stacks ? 'New stack' : 'New binder';
+  const shelf = stacks ? <StackList open={(id) => openPage(id, 0)} /> : (
       <ul class="shelf">
         {state.binders.map((b) => { const s = slotsOf(b); return (
           <li><button onClick={() => setOpen({ binder: b.id, page: 0 })}>
@@ -191,13 +211,18 @@ export function Binders({ open, setOpen }: { open: Open; setOpen: (o: Open) => v
   );
   return (
     <main class="screen">
-      <header class="top"><h1>Binders</h1><button class="btn small" onClick={() => setAdding(true)}>New binder</button></header>
+      <header class="top"><h1>{stacks ? 'Stacks' : 'Binders'}</h1><button class="btn small" onClick={() => setAdding(true)}>{add}</button></header>
+      <div class="either by" role="radiogroup" aria-label="Show">{([['binders', 'Binders'], ['stacks', 'Stacks']] as const).map(([v, text]) =>
+        <button role="radio" aria-checked={state.shelf === v} class={state.shelf === v ? 'on' : ''} onClick={() => update((s) => { s.shelf = v; })}>{text}</button>)}</div>
       <BackupReminder />
-      {all.length > 0 && <p class="worth"><b>{sum.text}</b> across {plural(all.length, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
-      {!state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>
+      {n > 0 && <p class="worth"><b>{sum.text}</b> across {plural(n, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
+      {stacks && !state.stacks.length && <div class="empty"><p>Stacks are for cards that aren’t in a binder: bulk boxes, doubles, trades. Scan cards in, and Bindr counts and prices the pile.</p>
+        <button class="btn" onClick={() => setAdding(true)}>New stack</button></div>}
+      {!stacks && !state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>
         <button class="btn" onClick={() => setAdding(true)}>New binder</button></div>}
-      {all.length > 0 ? <LookUp openPage={(binder, page, at) => setOpen({ binder, page, at })}>{shelf}</LookUp> : shelf}
-      {adding && <NewBinder close={() => setAdding(false)} done={(id) => {
+      {any ? <LookUp openPage={openPage}>{shelf}</LookUp> : shelf}
+      {adding && stacks && <NewStack close={() => setAdding(false)} done={(id) => { setAdding(false); openPage(id, 0); }} />}
+      {adding && !stacks && <NewBinder close={() => setAdding(false)} done={(id) => {
         update((s) => { const b = s.binders.find((x) => x.id === id)!; b.pages.push(emptyPage(b)); });
         setAdding(false); setOpen({ binder: id, page: 0 });
       }} />}

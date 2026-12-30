@@ -1,34 +1,34 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
 import { byKey, type Card } from '../catalog';
-import { lookUp, places, spotIn, type Place } from '../places';
+import { copies, lookUp, places, whereIn, type Place } from '../places';
 import { state } from '../store';
 import { BigPicture, CardImage, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
 
-/** Opens a binder at a page, pointing out a pocket if one is given. */
-export type OpenPage = (binder: string, page: number, at?: number) => void;
+/** Opens a binder at a page, or a stack, pointing out one card in it if given. */
+export type OpenPage = (id: string, page: number, at?: number) => void;
 
 const Row = ({ p, go, children }: { p: Place; go: () => void; children?: ComponentChildren }) => (
   <li><button onClick={go}>{children}
-    <span class="about"><b>{p.binder.name}</b><small>Page {p.page + 1}, {spotIn(p.binder, p.at)}</small></span>
-    <span class="map" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${p.binder.cols}, 6px)` }}>
-      {Array.from({ length: p.binder.rows * p.binder.cols }, (_, i) => <i class={i === p.at ? 'on' : ''} />)}</span></button></li>
+    <span class="about"><b>{(p.binder ?? p.stack).name}</b><small class="spot">{whereIn(p)}</small></span>
+    {p.binder ? <span class="map" aria-hidden="true" style={{ gridTemplateColumns: `repeat(${p.binder.cols}, 6px)` }}>
+      {Array.from({ length: p.binder.rows * p.binder.cols }, (_, i) => <i class={i === p.at ? 'on' : ''} />)}</span> : <span class="pile">×{p.count}</span>}</button></li>
 );
 
 /** Where the copies of one card are, folded away until asked for. Nothing if none are held. */
 export function Places({ card, openPage, open }: { card: Card; openPage: OpenPage; open?: boolean }) {
-  const list = useMemo(() => places(state.binders, (s) => s.card === card.key), [state, card]);
-  if (!list.length) return null;
+  const list = useMemo(() => places(state, (s) => s.card === card.key), [state, card]), n = copies(list);
+  if (!n) return null;
   return (
-    <details class="places" open={open}><summary><b>Where it is</b><small>{list.length === 1 ? '1 copy' : `${list.length} copies`}</small></summary>
+    <details class="places" open={open}><summary><b>Where it is</b><small>{n === 1 ? '1 copy' : `${n} copies`}</small></summary>
       <ul>{list.map((p) => { const v = card.variants.length > 1 && card.variants.find((x) => x.id === (p.slot.variant ?? card.variants[0].id)); return (
-        <Row p={p} go={() => openPage(p.binder.id, p.page, p.at)}>{v && <em>{v.label}</em>}</Row>); })}</ul></details>
+        <Row p={p} go={() => openPage((p.binder ?? p.stack).id, p.page, p.at)}>{v && <em>{v.label}</em>}</Row>); })}</ul></details>
   );
 }
 
 /** Everything about one card: its finishes, which are held and where, and where to buy one that isn't. */
 export function CardSheet({ card, photo, need, openPage, close }: { card: Card; photo?: string; /** a finish still to find */ need: string | null; openPage: OpenPage; close: () => void }) {
-  const own = useMemo(() => new Set(places(state.binders, (s) => s.card === card.key).map((p) => p.slot.variant ?? card.variants[0].id)), [state, card]);
+  const own = useMemo(() => new Set(places(state, (s) => s.card === card.key).map((p) => p.slot.variant ?? card.variants[0].id)), [state, card]);
   return (
     <Sheet title={card.name} close={close}>
       <div class="detail"><BigPicture card={card} photo={photo} />
@@ -42,17 +42,17 @@ export function CardSheet({ card, photo, need, openPage, close }: { card: Card; 
 }
 
 const MOST = 60;
-/** Search across every binder; what it is given shows while nothing is typed. */
+/** Search across every binder and stack; what it is given shows while nothing is typed. */
 export function LookUp({ openPage, children }: { openPage: OpenPage; children: ComponentChildren }) {
   const [text, setText] = useState('');
-  const list = useMemo(() => lookUp(state.binders, text), [state, text]);
+  const list = useMemo(() => lookUp(state, text), [state, text]);
   return (
     <>
-      <input type="search" class="look-up" placeholder="Find a card in your binders" aria-label="Find a card in your binders" value={text} onInput={(e) => setText(e.currentTarget.value)} />
+      <input type="search" class="look-up" placeholder="Find any card you have" aria-label="Find any card you have" value={text} onInput={(e) => setText(e.currentTarget.value)} />
       {!text.trim() ? children : !list.length ? <p class="count">None of your cards match that.</p> : <>
-        <p class="count" role="status">{list.length} {list.length === 1 ? 'card' : 'cards'}{list.length > MOST && `, showing the first ${MOST}. Type more to narrow it down.`}</p>
+        <p class="count" role="status">{copies(list)} {copies(list) === 1 ? 'card' : 'cards'}{list.length > MOST && `, showing the first ${MOST}. Type more to narrow it down.`}</p>
         <section class="places found-cards"><ul>{list.slice(0, MOST).map((p) => { const c = byKey.get(p.slot.card ?? ''); return (
-          <Row p={p} go={() => openPage(p.binder.id, p.page, p.at)}>
+          <Row p={p} go={() => openPage((p.binder ?? p.stack).id, p.page, p.at)}>
             <span class="thumb"><CardImage card={c} photo={p.slot.photo} name={p.slot.manual?.name} /></span>
             <span class="who-is"><b>{c?.name ?? p.slot.manual?.name}</b><small>{c ? `${setName(c)} · ${c.number}${c.variants.length > 1 ? ` · ${c.variants.find((v) => v.id === p.slot.variant)?.label ?? c.variants[0].label}` : ''}` : p.slot.manual?.set}</small></span></Row>); })}</ul></section></>}
     </>

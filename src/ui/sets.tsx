@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useState } from 'preact/hooks';
 import { byKey, cards, languageName, languageTag, loaded, plain, sets, type Card, type CardSet } from '../catalog';
 import { find, follow, read, setGoal, type Item } from '../goal';
 import { slotPrice, total } from '../prices';
-import { state, update } from '../store';
+import { held, state, update } from '../store';
 import { NewBinder } from './binders';
 import { CardImage } from './bits';
 import { CardSheet, type OpenPage } from './places';
@@ -10,7 +10,7 @@ import { CardSheet, type OpenPage } from './places';
 /** Every card held, as "key" and "key finish", and a scan's picture of it. */
 function holdings() {
   const own = new Set<string>(), photos = new Map<string, string>();
-  for (const b of state.binders) for (const p of b.pages) for (const s of p.slots) if (s?.card) {
+  for (const { slot: s } of held(state)) if (s.card) {
     own.add(s.card); own.add(`${s.card} ${s.variant ?? byKey.get(s.card)?.variants[0].id}`);
     if (s.photo) photos.set(s.card, s.photo);
   }

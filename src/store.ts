@@ -8,13 +8,17 @@ export interface Slot { card?: string; variant?: string; manual?: Manual; /** a 
 export interface Goal { text: string; each?: 'card' | 'finish' | 'pokemon'; order?: 'dex' | 'date'; /** World Championships decks too */ decks?: boolean; /** exactly this set, whatever the words say */ set?: string; /** Pokémon left out */ skip?: string[] }
 export interface Page { slots: (Slot | null)[] }
 export interface Binder { id: string; name: string; rows: number; cols: number; pages: Page[]; goal?: Goal }
+/** A pile of cards without pockets, such as a box of bulk: each card and finish once, with how many. */
+export interface Stack { id: string; name: string; items: { slot: Slot; count: number }[] }
+/** Everything that holds cards. */
+export type Holds = Pick<State, 'binders' | 'stacks'>;
 export type Source = 'tcgplayer' | 'cardmarket';
-export interface State { version: 1; binders: Binder[]; target: string | null; source: Source; currency: string; /** what the scanner looks for */ languages: string[];
+export interface State { version: 1; binders: Binder[]; stacks: Stack[]; /** the binder or stack last added to */ target: string | null; /** which of the two the Binders tab shows */ shelf: 'binders' | 'stacks'; source: Source; currency: string; /** what the scanner looks for */ languages: string[];
   /** how the Pokédex shows each Pokémon */ dexLook: 'name' | 'sprite' | 'picture'; dexView: 'list' | 'grid';
   /** or sets in place of Pokémon */ dexBy: 'pokemon' | 'sets'; /** what makes a set complete */ setEach: 'card' | 'finish' }
 
 const KEY = 'bindr';
-const blank: State = { version: 1, binders: [], target: null, source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese'], dexLook: 'sprite', dexView: 'list', dexBy: 'pokemon', setEach: 'card' };
+const blank: State = { version: 1, binders: [], stacks: [], target: null, shelf: 'binders', source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese'], dexLook: 'sprite', dexView: 'list', dexBy: 'pokemon', setEach: 'card' };
 
 export function parseState(text: string): State {
   const s = JSON.parse(text);
@@ -22,6 +26,8 @@ export function parseState(text: string): State {
   for (const b of s.binders)
     if (typeof b.name !== 'string' || !(b.rows > 0) || !(b.cols > 0) || !Array.isArray(b.pages))
       throw new Error('That backup is damaged.');
+  for (const x of s.stacks ?? [])
+    if (typeof x.name !== 'string' || !Array.isArray(x.items) || x.items.some((i: any) => !i?.slot || !(i.count > 0))) throw new Error('That backup is damaged.');
   delete s.photos; // a backup's pictures are read separately
   return { ...blank, ...s };
 }
@@ -54,8 +60,29 @@ export function useStore(): State {
 
 /** Languages to load cards for: those being scanned, and any already in a binder. */
 export function languagesInUse(s: State): string[] {
-  const held = s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((x) => { const k = x?.card ?? x?.want; return k ? [k.split('/')[0]] : []; });
+  const all = [...s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)), ...s.stacks.flatMap((x) => x.items.map((i) => i.slot))];
+  const held = all.flatMap((x) => { const k = x?.card ?? x?.want; return k ? [k.split('/')[0]] : []; });
   return [...new Set([...s.languages, ...held])];
+}
+
+/** Every card there is, in binders and stacks. */
+export const held = (s: Holds): { slot: Slot; count: number }[] => [
+  ...s.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((slot) => (slot && !slot.missing ? [{ slot, count: 1 }] : [])),
+  ...s.stacks.flatMap((x) => x.items)];
+
+export function addStack(name: string): string {
+  const id = crypto.randomUUID();
+  update((s) => { s.stacks.push({ id, name: name.trim() || `Stack ${s.stacks.length + 1}`, items: [] }); s.target = id; });
+  return id;
+}
+const same = (a: Slot, b: Slot) => (a.card ? a.card === b.card && a.variant === b.variant : !b.card && JSON.stringify(a.manual) === JSON.stringify(b.manual));
+/** Adds cards to a stack (or takes them out, with by = -1). New ones go on top. Cards that were not recognised can't be counted. */
+export function pile(x: Stack, slots: Slot[], by = 1): void {
+  for (const { card, variant, manual } of slots) {
+    if (!card && !manual) continue;
+    const slot: Slot = card ? { card, variant } : { manual }, i = x.items.findIndex((y) => same(y.slot, slot));
+    if (i >= 0) { if ((x.items[i].count += by) <= 0) x.items.splice(i, 1); } else if (by > 0) x.items.unshift({ slot, count: by });
+  }
 }
 
 export const emptyPage = (b: { rows: number; cols: number }): Page => ({ slots: Array(b.rows * b.cols).fill(null) });

@@ -6,16 +6,17 @@ import { inOrder, spotFor } from '../order';
 import { keepPhotos } from '../photos';
 import { file, PAGE } from '../site';
 import { scanner } from '../scanner';
-import { fitPage, rescanned, samePage, state, update, type Binder, type Slot } from '../store';
+import { fitPage, pile, rescanned, samePage, state, update, type Binder, type Slot } from '../store';
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
 import { inferGrid, snapSize, soloCard } from '../vision/grid';
 import type { Seen } from '../vision/worker';
 import { BackupReminder } from './backup';
-import { AddTo, NewBinder, placeCard, WrongSize } from './binders';
+import { AddTo, NewBinder, placeCard, toStack, WrongSize } from './binders';
 import { BigPicture, CardImage, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { wanted } from './goal';
 import { Picker } from './picker';
-import { places, spotIn } from '../places';
+import { copies, places, whereIn } from '../places';
+import { NewStack } from './stacks';
 import { Places, type OpenPage } from './places';
 
 /** Below this the picture isn't a card we know (a foreign print, a card back, glare). */
@@ -34,7 +35,7 @@ type Mode = 'off' | 'live' | 'photo';
  * What was being scanned when another tab was opened, to come back to it. The
  * camera itself is off meanwhile. `cards`: the card list then, as a view refers to cards by place.
  */
-let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[] } | null = null;
+let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[]; piled: number[] } | null = null;
 
 export function Scan({ openPage }: { openPage: OpenPage }) {
   const [, bump] = useState(0);
@@ -62,11 +63,16 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const [wrong, setWrong] = useState<Binder | null>(null);
   const saving = useRef(false);
   const [making, setMaking] = useState(false);
-  const [toast, setToast] = useState<{ text: string; go?: () => void } | null>(null);
+  const [toast, setToast] = useState<{ text: string; go?: () => void; undo?: () => void } | null>(null);
+  /** cards in view that are in the stack already */ const [piled, setPiled] = useState<number[]>(same ? back!.piled : []);
+  const fresh = useRef(false);
+  // another photo, or another go with the camera, numbers its cards from 1 again
+  useEffect(() => { if (fresh.current) setPiled([]); fresh.current = true; }, [mode, photo]);
+  const [stacking, setStacking] = useState(false);
   const [torch, setTorch] = useState<boolean | null>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
   const [sample, setSample] = useState<Sample | null>(back?.sample ?? null);
-  left = { mode, photo, sample, view, fixes, cards };
+  left = { mode, photo, sample, view, fixes, cards, piled };
   useEffect(() => { if (PAGE) fetch(file('samples/scans.json')).then((r) => r.json()).then(setSamples, () => {}); }, []);
   const status = scanner.status;
 
@@ -186,7 +192,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const needs = items.map((it, i) => (it.slot?.missing && shift !== null && nameOf(pocketNo(grid.cells[i]) + shift) ? pocketNo(grid.cells[i]) + shift : null));
   const isWanted = useMemo(wanted, [state]);
   const hunt = items.map((i) => !!i.card && isWanted(i.card.key, i.slot?.variant, i.card.dex)), hunted = hunt.filter(Boolean).length;
-  const target = state.binders.find((b) => b.id === state.target) ?? null;
+  const target = state.binders.find((b) => b.id === state.target) ?? null, stack = state.stacks.find((x) => x.id === state.target) ?? null;
 
   // the overlay: drawn every frame, easing between answers so outlines glide
   const latest = useRef({ items, needs, hunt, view, solo: false }); latest.current = { items, needs, hunt, view, solo: !!one && !asPage };
@@ -347,6 +353,18 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     </main>
   );
 
+  const loose = known.filter((i) => !piled.includes(i.c.id) && (i.slot!.card || i.slot!.manual));
+  /** Counts the cards in view into a stack. The same ones aren't counted again while they stay in view. */
+  const stackPage = (id: string) => {
+    const slots = loose.map((i) => i.slot!), ids = loose.map((i) => i.c.id);
+    if (!slots.length) return;
+    const text = toStack(id, slots);
+    setPiled((l) => [...l, ...ids]); navigator.vibrate?.(30);
+    setToast({ text, go: () => openPage(id, 0), undo: () => {
+      update((s) => { const x = s.stacks.find((y) => y.id === id); if (x) pile(x, slots, -1); });
+      setPiled((l) => l.filter((i) => !ids.includes(i))); setToast(null);
+    } });
+  };
   const single = one && !asPage ? { c: one, slot: slotFor(one), card: cardFor(one) } : null;
   const put = async (id: string) => {
     const { c, slot, card } = single!;
@@ -375,26 +393,28 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       </div>
       {!sample && status.state === 'loading' && <div class="load"><p>{status.share < 1 ? 'Downloading the card scanner' : 'Starting the card scanner'}</p><div class="bar"><i style={{ width: `${status.share * 100}%` }} /></div></div>}
       {!sample && status.state === 'failed' && <div class="load" role="alert"><p>The scanner did not start.</p><small>{status.message}</small><button class="btn" onClick={() => scanner.retry()}>Try again</button></div>}
-      {toast && <div class="toast" role="status"><span>{toast.text}</span>{toast.go && <button class="text-btn" onClick={toast.go}>View</button>}</div>}
-      {single ? <SingleCard {...single} hunted={!!single.card && isWanted(single.card.key, single.slot?.variant, single.card.dex)} target={target}
+      {toast && <div class="toast" role="status"><span>{toast.text}</span>{toast.undo && <button class="text-btn" onClick={toast.undo}>Undo</button>}{toast.go && <button class="text-btn" onClick={toast.go}>View</button>}</div>}
+      {single ? <SingleCard {...single} hunted={!!single.card && isWanted(single.card.key, single.slot?.variant, single.card.dex)} target={target ?? stack}
         added={added?.id === single.c.id ? added : null} again={() => setAdded(null)}
         finish={(variant) => { fix(single.c.id, { variant }); setAdded(null); }} choose={() => setPicking(single.c.id)}
-        put={put} pocket={(start) => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id, start })} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
+        put={put} pocket={(start) => stack ? setAdded({ id: single.c.id, text: toStack(start, [single.slot!]), go: () => openPage(start, 0) }) : setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id, start })} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
         openPage={openPage} all={() => setCopies(single.card)} page={() => setAsPage(true)} next={mode === 'photo' ? <PhotoButton text="Next photo" /> : null} />
       : <div class="scan-foot">
         {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details or to add just that card.</p>}
         <div class="row">
-          <select aria-label="Save to" value={target?.id ?? ''} onChange={(e) => { const v = e.currentTarget.value; if (v === 'new') { setMaking(true); e.currentTarget.value = target?.id ?? ''; } else update((s) => { s.target = v || null; }); }}>
-            {!target && <option value="">No binder yet</option>}
-            {state.binders.map((b) => <option value={b.id}>{b.name}</option>)}
-            <option value="new">New binder…</option>
+          <select aria-label="Save to" value={state.target ?? ''} onChange={(e) => { const v = e.currentTarget.value; if (v === 'new' || v === 'pile') { (v === 'new' ? setMaking : setStacking)(true); e.currentTarget.value = state.target ?? ''; } else update((s) => { s.target = v || null; }); }}>
+            {!target && !stack && <option value="">No binder yet</option>}
+            <optgroup label="Binders">{state.binders.map((b) => <option value={b.id}>{b.name}</option>)}<option value="new">New binder…</option></optgroup>
+            <optgroup label="Stacks">{state.stacks.map((x) => <option value={x.id}>{x.name}</option>)}<option value="pile">New stack…</option></optgroup>
           </select>
-          <button class="btn" disabled={!known.length && !blanks} onClick={() => (target ? trySave(target) : setMaking(true))}>Save page</button>
+          {stack ? <button class="btn" disabled={!loose.length} onClick={() => stackPage(stack.id)}>{loose.length ? `Add ${loose.length} ${loose.length === 1 ? 'card' : 'cards'}` : known.length ? 'Added' : 'Add cards'}</button>
+          : <button class="btn" disabled={!known.length && !blanks} onClick={() => (target ? trySave(target) : setMaking(true))}>Save page</button>}
           {mode === 'photo' && !sample && <PhotoButton text="Next photo" />}
         </div>
       </div>}
       {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((known.length || blanks) && b) trySave(b); }} />}
+      {stacking && <NewStack close={() => setStacking(false)} done={() => setStacking(false)} />}
       {copies && <Sheet title={copies.name} close={() => setCopies(null)}><Places card={copies} openPage={openPage} open /></Sheet>}
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} close={() => setOpen(null)}>
         {openItem.card && <>
@@ -407,7 +427,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
           const to = await placeCard(b.id, card, slot!, shot.current);
           navigator.vibrate?.(30); setToast({ text: to.text, go: () => openPage(b.id, to.page) });
         }}>Replace placeholder in {b.name}, page {spot.page + 1}</button>)}
-        {openItem.slot && !openItem.slot.missing && <button class={`btn wide${replaces.length ? ' quiet' : ''}`} onClick={() => { setAdding({ slot: openItem.slot!, card: openItem.card, photo: shot.current, id: openItem.c.id }); setOpen(null); }}>Add to binder</button>}
+        {openItem.slot && !openItem.slot.missing && <button class={`btn wide${replaces.length ? ' quiet' : ''}`} onClick={() => { setAdding({ slot: openItem.slot!, card: openItem.card, photo: shot.current, id: openItem.c.id }); setOpen(null); }}>Add to a binder or stack</button>}
         <button class="btn quiet wide" onClick={() => { setPicking(openItem.c.id); setOpen(null); }}>{openItem.slot && !openItem.slot.missing ? 'Wrong card? Choose another' : 'Choose a card'}</button>
       </Sheet>}
       {adding && <AddTo {...adding} close={() => setAdding(null)} done={(text, binder, page) => {
@@ -423,20 +443,20 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
 
 /** What the scanner shows for one card at a time: everything about it, and one tap to file it. */
 function SingleCard({ c, card, slot, hunted, target, added, again, finish, choose, put, pocket, other, page, next, openPage, all }: {
-  c: Seen; card: Card | null; slot: Slot | null; hunted: boolean; target: Binder | null; added: { text: string; go: () => void } | null; again: () => void;
+  c: Seen; card: Card | null; slot: Slot | null; hunted: boolean; target: { id: string; name: string } | null; added: { text: string; go: () => void } | null; again: () => void;
   finish: (variant: string) => void; choose: () => void; put: (binder: string) => void; /** choose the pocket */ pocket: (binder: string) => void; other: () => void; page: () => void; next: ComponentChildren;
   openPage: OpenPage; /** list every copy held */ all: () => void;
 }) {
   const spots = slot ? state.binders.map((b) => ({ b, spot: spotFor(b, card, slot.variant) })) : [];
   const kept = spots.filter((x) => x.spot.why === 'kept');
   // copies held, this finish first
-  const have = card ? places(state.binders, (x) => x.card === card.key) : [], near = have.find((p) => p.slot.variant === slot?.variant) ?? have[0];
+  const have = card ? places(state, (x) => x.card === card.key) : [], n = copies(have), near = have.find((p) => p.slot.variant === slot?.variant) ?? have[0];
   return (
     <section class="scan-foot one" aria-label="Single card">
       {!slot ? <div class="one-top"><b>{c.looks ? 'Not recognised' : 'Reading…'}</b></div> : <>
         <div class="one-top"><div><b>{card?.name ?? slot.manual!.name}</b>{hunted && <em>Wanted</em>}
           <small>{card ? `${setName(card)} · ${card.number}${card.rarity ? ` · ${card.rarity}` : ''}` : slot.manual!.set}</small></div><PriceTag slot={slot} /></div>
-        {near && !added && <div class="one-where"><button onClick={() => openPage(near.binder.id, near.page, near.at)}><b>You have {have.length > 1 ? have.length : 'it'}</b> {near.binder.name}, page {near.page + 1}, {spotIn(near.binder, near.at)}</button>
+        {near && !added && <div class="one-where"><button onClick={() => openPage((near.binder ?? near.stack).id, near.page, near.at)}><b>You have {n > 1 ? n : 'it'}</b> {(near.binder ?? near.stack).name}, {whereIn(near)}</button>
           {have.length > 1 && <button class="text-btn" onClick={all}>See all</button>}</div>}
         {card && card.variants.length > 1 && <div class="one-finish" role="radiogroup" aria-label="Finish">{card.variants.map((v) =>
           <button key={v.id} role="radio" aria-checked={v.id === slot.variant} class={v.id === slot.variant ? 'on' : ''} onClick={() => finish(v.id)}>{v.label}</button>)}</div>}</>}
@@ -444,7 +464,7 @@ function SingleCard({ c, card, slot, hunted, target, added, again, finish, choos
         : slot ? <div class="row">
           {kept.map(({ b, spot }) => <button class="btn to" onClick={() => put(b.id)}>Replace placeholder<small>{b.name}, page {spot.page + 1}</small></button>)}
           {!kept.length && target && <button class="btn" onClick={() => pocket(target.id)}>Add to {target.name}</button>}
-          <button class={`btn${kept.length || target ? ' quiet' : ''}`} onClick={other}>{kept.length || target ? 'Other binder' : 'Add to binder'}</button></div>
+          <button class={`btn${kept.length || target ? ' quiet' : ''}`} onClick={other}>{kept.length || target ? 'Somewhere else' : 'Add to binder'}</button></div>
         : c.looks > 0 && <button class="btn wide" onClick={choose}>Choose the card</button>}
       <div class="one-more">{slot && !added && <button class="text-btn" onClick={choose}>Wrong card?</button>}
         {!added && <button class="text-btn" onClick={page}>It’s a binder page</button>}{next}</div>

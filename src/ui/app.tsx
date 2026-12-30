@@ -54,7 +54,7 @@ export function App() {
   return (
     <>
       {tab === 'scan' && <Scan openPage={openPage} />}
-      {tab === 'binders' && <Binders open={open} setOpen={setOpen} />}
+      {tab === 'binders' && <Binders open={open} setOpen={setOpen} scan={() => setTab('scan')} />}
       {tab === 'pokedex' && <Pokedex openPage={openPage} />}
       {tab === 'settings' && <Settings showTour={() => setTour(true)} />}
       {tour && <Tour close={() => setTour(false)} />}
