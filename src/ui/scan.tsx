@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, ComponentProps } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { byKey, cards, nameOf, LANGUAGES, languageTag, sets, type Card } from '../catalog';
 import { money, priceOf, slotPrice, total } from '../prices';
@@ -6,13 +6,15 @@ import { inOrder, spotFor } from '../order';
 import { keepPhotos } from '../photos';
 import { file, PAGE } from '../site';
 import { scanner } from '../scanner';
-import { fitPage, pile, rescanned, samePage, state, update, type Binder, type Slot } from '../store';
+import { append, asPages, pageOf, seats, type Scanned, type Seat } from '../fill';
+import { pile, rescanned, state, update, type Binder, type Slot } from '../store';
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
 import { inferGrid, snapSize, soloCard } from '../vision/grid';
 import type { Seen } from '../vision/worker';
 import { AddTo, NewBinder, placeCard, toStack, WrongSize } from './binders';
 import { CardImage, PriceTag, setName, Sheet } from './bits';
 import { CardPage } from './card';
+import { FillSheet, holder, WentTo } from './fill';
 import { wanted } from './goal';
 import { Picker } from './picker';
 import { copies, places, whereIn } from '../places';
@@ -63,6 +65,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const [wrong, setWrong] = useState<Binder | null>(null);
   const saving = useRef(false);
   const [making, setMaking] = useState(false);
+  const [filling, setFilling] = useState<{ seen: Scanned[]; order: number[]; seats: Seat[]; home: Binder } | null>(null), [went, setWent] = useState<ComponentProps<typeof WentTo>['went'] | null>(null);
   const [toast, setToast] = useState<{ text: string; go?: () => void; undo?: () => void } | null>(null);
   /** cards in view that are in the stack already */ const [piled, setPiled] = useState<number[]>(same ? back!.piled : []);
   const fresh = useRef(false);
@@ -259,41 +262,79 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   };
 
   const size = snapSize(grid.rows, grid.cols >= 6 ? Math.ceil(grid.cols / 2) : grid.cols);
+  /** The page as it is now. The live view moves on while there is something to answer. */
+  const grab = () => ({ items, grid, cuts: sample ? Promise.resolve(new Map<number, Blob>()) : scanner.cut() });
+  const frozen = useRef<ReturnType<typeof grab> | null>(null);
   /** Saves, unless the page has more pockets than the binder: then asks. */
   const trySave = (b: Binder) => {
+    const { grid } = frozen.current ??= grab();
     const spread = grid.cols === b.cols * 2;
     if (grid.rows > b.rows || (grid.cols > b.cols && !spread)) setWrong(b); else savePage(b.id);
+  };
+  /** The button: cards that placeholders wait for can go there, unless this is a page of the binder already. */
+  const save = () => {
+    const now = frozen.current = grab(), slots = now.items.map((i) => i.slot);
+    if (target && asPages(target, now.grid, slots).every((p) => !p.slots.some((s) => s?.card) || pageOf(target, p) >= 0)) return trySave(target);
+    const found = seats([...(target ? [target] : []), ...state.binders.filter((b) => b !== target)], now.items);
+    const sure = slots.filter((s) => s && !s.missing), there = sure.filter((s) => holder(s!, target)).length;
+    const order = now.items.map((_, i) => i).sort((a, b) => now.grid.cells[a] - now.grid.cells[b]);
+    found.sort((a, b) => order.indexOf(a.i) - order.indexOf(b.i));
+    if (found.length || (target && there > 1 && there / sure.length >= 0.7)) {
+      const count = (b: Binder) => found.filter((s) => s.binder === b.id).length;
+      setFilling({ seen: now.items, order, seats: found, home: target ?? state.binders.reduce((a, b) => (count(b) > count(a) ? b : a)) });
+    } else if (target) trySave(target); else setMaking(true);
+  };
+  /** The scanned slots, each with its own picture. */
+  const withPhotos = async (now: ReturnType<typeof grab>) => {
+    const cuts = await now.cuts, photos = new Map<string, Blob>();
+    const slots = now.items.map(({ c, slot }): Slot | null => {
+      const cut = cuts.get(c.id);
+      if (!cut || !c.looks || (c.blank && !slot?.missing)) return slot;
+      const photo = crypto.randomUUID();
+      photos.set(photo, cut);
+      return { ...slot, photo };
+    });
+    await keepPhotos(photos);
+    return slots;
+  };
+  const fillIn = async (found: Seat[], rest: number[], home: string) => {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      const slots = await withPhotos(frozen.current!), before = new Map(state.binders.map((b) => [b.id, b]));
+      const went: { slot: Slot; binder: string; page: number; at: number }[] = [];
+      update((s) => {
+        for (const { i, binder, page, at } of found) { s.binders.find((b) => b.id === binder)!.pages[page].slots[at] = slots[i]; went.push({ slot: slots[i]!, binder, page, at }); }
+        const more = rest.map((i) => slots[i]!);
+        append(s.binders.find((b) => b.id === home)!, more).forEach((spot, n) => went.push({ slot: more[n], binder: home, ...spot }));
+        const at = (slot: Slot) => frozen.current!.grid.cells[slots.indexOf(slot)];
+        went.sort((a, b) => at(a.slot) - at(b.slot));
+      });
+      navigator.vibrate?.(30);
+      const said = [found.length && `filled ${found.length} placeholder${found.length === 1 ? '' : 's'}`, rest.length && `added ${rest.length} card${rest.length === 1 ? '' : 's'}`].filter(Boolean).join(' and ');
+      setToast({ text: `${said[0].toUpperCase()}${said.slice(1)}.`, go: () => { setToast(null); setWent(went); }, undo: () => {
+        setToast(null);
+        update((s) => {
+          for (const { slot, binder, page, at } of went) {
+            const p = s.binders.find((b) => b.id === binder)?.pages[page];
+            if (p && JSON.stringify(p.slots[at]) === JSON.stringify(slot)) p.slots[at] = before.get(binder)!.pages[page]?.slots[at] ?? null;
+          }
+          for (const b of s.binders) while (b.pages.length > (before.get(b.id)?.pages.length ?? Infinity) && b.pages.at(-1)!.slots.every((x) => !x)) b.pages.pop();
+        });
+      } });
+    } finally { saving.current = false; }
   };
   const savePage = async (binderId: string) => {
     if (saving.current) return;
     saving.current = true;
     try {
-      const seen = items, shape = grid; // the live view moves on while pictures are cut
-      const cuts = sample ? new Map<number, Blob>() : await scanner.cut();
-      const photos = new Map<string, Blob>();
-      const slots = seen.map(({ c, slot }): Slot | null => {
-        const cut = cuts.get(c.id);
-        if (!cut || !c.looks || (c.blank && !slot?.missing)) return slot;
-        const photo = crypto.randomUUID();
-        photos.set(photo, cut);
-        return { ...slot, photo };
-      });
-      await keepPhotos(photos);
+      const now = frozen.current ?? grab(), slots = await withPhotos(now);
       const b = state.binders.find((x) => x.id === binderId)!;
-      // an open spread shows two pages at once
-      const spread = shape.cols === b.cols * 2;
-      const sides = spread ? [0, 1] : [0], cols = spread ? b.cols : shape.cols;
       let at = 0; const said: string[] = [];
       update((s) => {
         const draft = s.binders.find((x) => x.id === binderId)!;
-        for (const side of sides) {
-          const cells: (Slot | null)[] = Array(shape.rows * cols).fill(null);
-          slots.forEach((slot, i) => {
-            const r = Math.floor(shape.cells[i] / shape.cols), c = (shape.cells[i] % shape.cols) - side * cols;
-            if (c >= 0 && c < cols) cells[r * cols + c] = slot;
-          });
-          const { page } = fitPage(b, shape.rows, cols, cells);
-          const again = draft.pages.findLastIndex((p) => samePage(p, page));
+        for (const page of asPages(b, now.grid, slots)) {
+          const again = pageOf(draft, page);
           const blank = draft.pages.findIndex((p) => p.slots.every((x) => !x));
           at = again >= 0 ? again : blank >= 0 ? blank : draft.pages.length;
           draft.pages[at] = again >= 0 ? rescanned(draft.pages[at], page) : page;
@@ -303,7 +344,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       });
       navigator.vibrate?.(30);
       setToast({ text: `Saved ${said.join(' and ')} of ${b.name}.`, go: () => openPage(binderId, at) });
-    } finally { saving.current = false; }
+    } finally { saving.current = false; frozen.current = null; }
   };
 
   const start = (m: 'live') => { setSample(null); setCamError(''); setView(NOTHING); scanner.start(); setMode(m); };
@@ -401,18 +442,21 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       : <div class="scan-foot">
         {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details or to add just that card.</p>}
         <div class="row">
-          <select aria-label="Save to" value={state.target ?? ''} onChange={(e) => { const v = e.currentTarget.value; if (v === 'new' || v === 'pile') { (v === 'new' ? setMaking : setStacking)(true); e.currentTarget.value = state.target ?? ''; } else update((s) => { s.target = v || null; }); }}>
+          <select aria-label="Save to" value={state.target ?? ''} onChange={(e) => { const v = e.currentTarget.value; if (v === 'new' || v === 'pile') { frozen.current = null; (v === 'new' ? setMaking : setStacking)(true); e.currentTarget.value = state.target ?? ''; } else update((s) => { s.target = v || null; }); }}>
             {!target && !stack && <option value="">No binder yet</option>}
             <optgroup label="Binders">{state.binders.map((b) => <option value={b.id}>{b.name}</option>)}<option value="new">New binder…</option></optgroup>
             <optgroup label="Stacks">{state.stacks.map((x) => <option value={x.id}>{x.name}</option>)}<option value="pile">New stack…</option></optgroup>
           </select>
           {stack ? <button class="btn" disabled={!loose.length} onClick={() => stackPage(stack.id)}>{loose.length ? `Add ${loose.length} ${loose.length === 1 ? 'card' : 'cards'}` : known.length ? 'Added' : 'Add cards'}</button>
-          : <button class="btn" disabled={!known.length && !blanks} onClick={() => (target ? trySave(target) : setMaking(true))}>Save page</button>}
+          : <button class="btn" disabled={!known.length && !blanks} onClick={save}>Save page</button>}
           {mode === 'photo' && !sample && <PhotoButton text="Next photo" />}
         </div>
       </div>}
       {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
-      {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((known.length || blanks) && b) trySave(b); }} />}
+      {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((frozen.current || known.length || blanks) && b) trySave(b); }} />}
+      {filling && <FillSheet {...filling} target={target} close={() => setFilling(null)} fill={(ticked) => { const rest = filling.order.filter((i) => ticked.includes(i)); setFilling(null); fillIn(filling.seats, rest, filling.home.id); }}
+        page={() => { setFilling(null); if (target) trySave(target); else setMaking(true); }} />}
+      {went && <WentTo went={went} close={() => setWent(null)} openPage={openPage} />}
       {stacking && <NewStack close={() => setStacking(false)} done={() => setStacking(false)} />}
       {copies && <Sheet title={copies.name} close={() => setCopies(null)}><Places card={copies} openPage={openPage} open /></Sheet>}
       {openItem && <CardPage key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} sub={openItem.slot?.manual?.set} card={openItem.card} slot={openItem.slot ?? {}}

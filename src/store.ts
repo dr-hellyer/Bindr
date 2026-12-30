@@ -142,11 +142,11 @@ export function plan(b: Binder, page: number, at: number, wants: (string | Slot)
 }
 
 /** The same page scanned twice in a row, or again after a fix or after a placeholder was replaced. */
-export function samePage(a: Page | undefined, b: Page): boolean {
+export function samePage(a: Page | undefined, b: Page, /** the Pokémon on a card, to know a pocket kept for any card of one */ dex: (card: string) => number[] = () => []): boolean {
   if (!a) return false;
   // a pocket kept for a card counts too, once it has been chosen which card
   const was = (i: number) => a.slots[i]?.card ?? a.slots[i]?.want;
-  const filled = b.slots.filter((s, i) => s?.card && (was(i) || !a.slots[i]?.missing)).length;
-  const same = b.slots.filter((s, i) => s?.card && was(i) === s.card).length;
+  const filled = b.slots.filter((s, i) => s?.card && (was(i) || a.slots[i]?.dex || !a.slots[i]?.missing)).length;
+  const same = b.slots.filter((s, i) => { const o = a.slots[i]; return s?.card && (was(i) ? was(i) === s.card : !!o?.dex && dex(s.card).includes(o.dex)); }).length;
   return filled > 0 && same / filled >= 0.7;
 }
