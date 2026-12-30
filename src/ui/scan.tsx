@@ -395,7 +395,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       </div>}
       {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((known.length || blanks) && b) trySave(b); }} />}
-      {copies && <Sheet title={copies.name} close={() => setCopies(null)}><Places card={copies} openPage={openPage} /></Sheet>}
+      {copies && <Sheet title={copies.name} close={() => setCopies(null)}><Places card={copies} openPage={openPage} open /></Sheet>}
       {openItem && <Sheet key={open} title={openItem.card?.name ?? openItem.slot?.manual?.name ?? (openItem.slot?.missing ? 'Placeholder' : 'Not recognised')} close={() => setOpen(null)}>
         {openItem.card && <>
           <div class="detail"><CardImage card={openItem.card} /><dl><dt>Set</dt><dd>{setName(openItem.card)}</dd><dt>Number</dt><dd>{openItem.card.number}</dd>{openItem.card.printed && <><dt>Printed</dt><dd>{openItem.card.printed}</dd></>}{openItem.card.rarity && <><dt>Rarity</dt><dd>{openItem.card.rarity}</dd></>}</dl></div>

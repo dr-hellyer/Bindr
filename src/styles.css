@@ -369,7 +369,10 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .remind small { display: block; margin-top: 2px; font-size: 14.5px; color: var(--ink); }
 .remind > div { display: flex; gap: 8px; }
 .remind .btn { min-height: 44px; } .remind .btn:first-child { flex: 1; } .remind .quiet { background: #fff; }
-.places { margin: 0 0 14px; } .places h3 { margin: 0 0 8px; font: 600 16px/1.3 Fredoka, Barlow, sans-serif; }
+.places { margin: 0 0 14px; } .places summary { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border-radius: 10px; background: #fff4c9; cursor: pointer; list-style: none; }
+.places summary::-webkit-details-marker { display: none; } .places summary b { flex: 1; font: 600 16px/1.3 Fredoka, Barlow, sans-serif; }
+.places summary::after { content: ""; width: 8px; height: 8px; margin: -4px 3px 0 2px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; }
+.places[open] summary { margin-bottom: 6px; } .places[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
 .places ul { display: grid; gap: 6px; }
 .places li button { width: 100%; min-height: 54px; display: flex; align-items: center; gap: 12px; padding: 8px 14px; border-radius: 10px; background: #fff4c9; box-shadow: inset 0 0 0 2px var(--gold); }
 .places em { order: 2; font: 500 14px/1.2 "Barlow Condensed", sans-serif; text-align: right; max-width: 90px; }

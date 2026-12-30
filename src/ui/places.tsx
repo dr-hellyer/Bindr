@@ -15,14 +15,14 @@ const Row = ({ p, go, children }: { p: Place; go: () => void; children?: Compone
       {Array.from({ length: p.binder.rows * p.binder.cols }, (_, i) => <i class={i === p.at ? 'on' : ''} />)}</span></button></li>
 );
 
-/** Where the copies of one card are. Nothing if none are held. */
-export function Places({ card, openPage }: { card: Card; openPage: OpenPage }) {
+/** Where the copies of one card are, folded away until asked for. Nothing if none are held. */
+export function Places({ card, openPage, open }: { card: Card; openPage: OpenPage; open?: boolean }) {
   const list = useMemo(() => places(state.binders, (s) => s.card === card.key), [state, card]);
   if (!list.length) return null;
   return (
-    <section class="places" aria-label="Where it is"><h3>Where it is{list.length > 1 && ` (${list.length} copies)`}</h3>
+    <details class="places" open={open}><summary><b>Where it is</b><small>{list.length === 1 ? '1 copy' : `${list.length} copies`}</small></summary>
       <ul>{list.map((p) => { const v = card.variants.length > 1 && card.variants.find((x) => x.id === (p.slot.variant ?? card.variants[0].id)); return (
-        <Row p={p} go={() => openPage(p.binder.id, p.page, p.at)}>{v && <em>{v.label}</em>}</Row>); })}</ul></section>
+        <Row p={p} go={() => openPage(p.binder.id, p.page, p.at)}>{v && <em>{v.label}</em>}</Row>); })}</ul></details>
   );
 }
 
