@@ -10,10 +10,8 @@ import { BigPicture, CardImage, CheckPrice, FindCard, Finishes, PriceLinks, Pric
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
-import { Value } from './value';
 import { NewStack, PickStack, Said, size, StackList, type Note, StackView, stackWorth } from './stacks';
 import { ask } from './ask';
-import { BackupReminder } from './backup';
 import { Picker } from './picker';
 
 type Open = { binder: string; page: number; /** a pocket to point out */ at?: number } | null;
@@ -187,6 +185,22 @@ export function toStack(id: string, slots: Slot[]): string {
   return text;
 }
 
+/** Binders as things to tap. */
+export function Shelf({ list, open }: { list: Binder[]; open: (id: string) => void }) {
+  return (
+      <ul class="shelf">
+        {list.map((b) => { const s = slotsOf(b); return (
+          <li key={b.id}><button onClick={() => open(b.id)}>
+            <span class="cover" style={{ gridTemplateColumns: `repeat(${b.cols}, 1fr)` }}>
+              {(b.pages[0] ?? emptyPage(b)).slots.map((x) => { const c = x?.card ? byKey.get(x.card) : undefined; return <i>{x && <CardImage card={c ?? byKey.get(x.want ?? '')} photo={x.photo} dim={x.missing} />}</i>; })}
+            </span>
+            <span class="about"><b>{b.name}</b><small>{plural(b.pages.length, 'page')} · {plural(s.length, 'card')}{toFind(b) > 0 && ` · ${toFind(b)} to find`} · {b.cols} × {b.rows}</small></span>
+            <span class="price">{s.length ? worth(s).text : ''}</span>
+          </button></li>); })}
+      </ul>
+  );
+}
+
 export function Binders({ open, setOpen, scan }: { open: Open; setOpen: (o: Open) => void; scan: () => void }) {
   const [adding, setAdding] = useState(false);
   const openPage: OpenPage = (id, page, at) => setOpen({ binder: id, page, at });
@@ -198,25 +212,13 @@ export function Binders({ open, setOpen, scan }: { open: Open; setOpen: (o: Open
   const stacks = state.shelf === 'stacks', any = held(state).length > 0;
   const all = state.binders.flatMap(slotsOf), sum = stacks ? stackWorth(state.stacks) : worth(all), n = stacks ? state.stacks.reduce((m, x) => m + size(x), 0) : all.length;
   const add = stacks ? 'New stack' : 'New binder';
-  const shelf = stacks ? <StackList open={(id) => openPage(id, 0)} /> : (
-      <ul class="shelf">
-        {state.binders.map((b) => { const s = slotsOf(b); return (
-          <li><button onClick={() => setOpen({ binder: b.id, page: 0 })}>
-            <span class="cover" style={{ gridTemplateColumns: `repeat(${b.cols}, 1fr)` }}>
-              {(b.pages[0] ?? emptyPage(b)).slots.map((x) => { const c = x?.card ? byKey.get(x.card) : undefined; return <i>{x && <CardImage card={c ?? byKey.get(x.want ?? '')} photo={x.photo} dim={x.missing} />}</i>; })}
-            </span>
-            <span class="about"><b>{b.name}</b><small>{plural(b.pages.length, 'page')} · {plural(s.length, 'card')}{toFind(b) > 0 && ` · ${toFind(b)} to find`} · {b.cols} × {b.rows}</small></span>
-            <span class="price">{s.length ? worth(s).text : ''}</span>
-          </button></li>); })}
-      </ul>
-  );
+  const shelf = stacks ? <StackList open={(id) => openPage(id, 0)} /> : <Shelf list={state.binders} open={(id) => setOpen({ binder: id, page: 0 })} />;
   return (
     <main class="screen">
       <header class="top"><h1>{stacks ? 'Stacks' : 'Binders'}</h1><button class="btn small" onClick={() => setAdding(true)}>{add}</button></header>
       <div class="either by" role="radiogroup" aria-label="Show">{([['binders', 'Binders'], ['stacks', 'Stacks']] as const).map(([v, text]) =>
         <button role="radio" aria-checked={state.shelf === v} class={state.shelf === v ? 'on' : ''} onClick={() => update((s) => { s.shelf = v; })}>{text}</button>)}</div>
-      <BackupReminder />
-      {n > 0 && <Value><b>{sum.text}</b> across {plural(n, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</Value>}
+      {n > 0 && <p class="worth"><b>{sum.text}</b> across {plural(n, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
       {stacks && !state.stacks.length && <div class="empty"><p>Stacks are for cards that aren’t in a binder: bulk boxes, doubles, trades. Scan cards in, and Bindr counts and prices the pile.</p>
         <button class="btn" onClick={() => setAdding(true)}>New stack</button></div>}
       {!stacks && !state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>

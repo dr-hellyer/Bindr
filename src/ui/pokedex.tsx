@@ -13,8 +13,7 @@ export function ownedCards(): Map<string, number> {
 
 const photosOf = () => new Map(state.binders.flatMap((b) => b.pages.flatMap((p) => p.slots)).flatMap((s) => (s?.card && s.photo ? [[s.card, s.photo] as const] : [])));
 
-export function Pokedex({ openPage }: { openPage: OpenPage }) {
-  const [set, setSet] = useState<string | null>(null);
+export function Pokedex({ openPage, set, setSet }: { openPage: OpenPage; /** the set being looked at */ set: string | null; setSet: (id: string | null) => void }) {
   if (set && sets.some((s) => s.id === set)) return <SetView id={set} back={() => setSet(null)} openPage={openPage} />;
   return state.dexBy === 'sets' ? <main class="screen"><header class="top"><h1>Pokédex</h1></header><Sets by={<By />} open={(id) => { setSet(id); requestAnimationFrame(() => scrollTo(0, 0)); }} /></main> : <ByPokemon openPage={openPage} />;
 }

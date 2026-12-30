@@ -46,9 +46,9 @@ export function Said({ note, clear }: { note: Note | null; clear: () => void }) 
     {note.undo && <button class="text-btn" onClick={() => { note.undo!(); clear(); }}>Undo</button>}{note.go && <button class="text-btn" onClick={note.go}>View</button>}</div>;
 }
 
-export function StackList({ open }: { open: (id: string) => void }) {
+export function StackList({ open, list = state.stacks }: { open: (id: string) => void; list?: Stack[] }) {
   return (
-    <ul class="shelf">{state.stacks.map((x) => { const n = size(x); return (
+    <ul class="shelf">{list.map((x) => { const n = size(x); return (
       <li><button onClick={() => open(x.id)}>
         <span class="heap">{x.items.slice(0, 3).reverse().map(({ slot }) => <i><CardImage card={byKey.get(slot.card ?? '')} name={slot.manual?.name} /></i>)}</span>
         <span class="about"><b>{x.name}</b><small>{plural(n, 'card')}{x.items.length !== n && ` · ${x.items.length.toLocaleString()} different`}</small></span>

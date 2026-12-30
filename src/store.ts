@@ -13,12 +13,12 @@ export interface Stack { id: string; name: string; items: { slot: Slot; count: n
 /** Everything that holds cards. */
 export type Holds = Pick<State, 'binders' | 'stacks'>;
 export type Source = 'tcgplayer' | 'cardmarket';
-export interface State { version: 1; binders: Binder[]; stacks: Stack[]; /** the binder or stack last added to */ target: string | null; /** which of the two the Binders tab shows */ shelf: 'binders' | 'stacks'; source: Source; currency: string; /** what the scanner looks for */ languages: string[];
+export interface State { version: 1; binders: Binder[]; stacks: Stack[]; /** the binder or stack last added to */ target: string | null; /** binders and stacks opened last, newest first */ recent: string[]; /** which of the two the Binders tab shows */ shelf: 'binders' | 'stacks'; source: Source; currency: string; /** what the scanner looks for */ languages: string[];
   /** how the Pokédex shows each Pokémon */ dexLook: 'name' | 'sprite' | 'picture'; dexView: 'list' | 'grid';
   /** or sets in place of Pokémon */ dexBy: 'pokemon' | 'sets'; /** what makes a set complete */ setEach: 'card' | 'finish'; /** the site with a button of its own on card details */ check: 'both' | 'pricecharting' | 'ebay' }
 
 const KEY = 'bindr';
-const blank: State = { version: 1, binders: [], stacks: [], target: null, shelf: 'binders', source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese'], dexLook: 'sprite', dexView: 'list', dexBy: 'pokemon', setEach: 'card', check: 'both' };
+const blank: State = { version: 1, binders: [], stacks: [], target: null, recent: [], shelf: 'binders', source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese'], dexLook: 'sprite', dexView: 'list', dexBy: 'pokemon', setEach: 'card', check: 'both' };
 
 export function parseState(text: string): State {
   const s = JSON.parse(text);

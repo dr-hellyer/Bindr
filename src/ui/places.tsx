@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact';
 import { useMemo, useState } from 'preact/hooks';
-import { byKey, type Card } from '../catalog';
+import { byKey, searchCards, type Card } from '../catalog';
 import { copies, lookUp, places, whereIn, type Place } from '../places';
 import { state } from '../store';
 import { BigPicture, CardImage, CheckPrice, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
@@ -44,18 +44,28 @@ export function CardSheet({ card, photo, need, openPage, close }: { card: Card; 
 
 const MOST = 60;
 /** Search across every binder and stack; what it is given shows while nothing is typed. */
-export function LookUp({ openPage, children }: { openPage: OpenPage; children: ComponentChildren }) {
+export function LookUp({ openPage, children, every }: { openPage: OpenPage; children: ComponentChildren; /** search the cards not held too */ every?: boolean }) {
   const [text, setText] = useState('');
   const list = useMemo(() => lookUp(state, text), [state, text]);
+  const [card, setCard] = useState<Card | null>(null);
+  const label = every ? 'Search every card' : 'Find any card you have';
+  const others = useMemo(() => {
+    if (!every || !text.trim()) return [];
+    const mine = new Set(places(state, () => true).map((p) => p.slot.card));
+    return searchCards(text, null, null).filter((c) => !mine.has(c.key));
+  }, [every, text, state]);
   return (
     <>
-      <input type="search" class="look-up" placeholder="Find any card you have" aria-label="Find any card you have" value={text} onInput={(e) => setText(e.currentTarget.value)} />
-      {!text.trim() ? children : !list.length ? <p class="count">None of your cards match that.</p> : <>
-        <p class="count" role="status">{copies(list)} {copies(list) === 1 ? 'card' : 'cards'}{list.length > MOST && `, showing the first ${MOST}. Type more to narrow it down.`}</p>
+      <input type="search" class="look-up" placeholder={label} aria-label={label} value={text} onInput={(e) => setText(e.currentTarget.value)} />
+      {!text.trim() ? children : !list.length && !others.length ? <p class="count">{every ? 'No card matches that.' : 'None of your cards match that.'}</p> : <>
+        {(list.length > 0 || !every) && <p class="count" role="status">{every && 'You have '}{copies(list)} {copies(list) === 1 ? 'card' : 'cards'}{list.length > MOST && `, showing the first ${MOST}. Type more to narrow it down.`}</p>}
         <section class="places found-cards"><ul>{list.slice(0, MOST).map((p) => { const c = byKey.get(p.slot.card ?? ''); return (
           <Row p={p} go={() => openPage((p.binder ?? p.stack).id, p.page, p.at)}>
             <span class="thumb"><CardImage card={c} photo={p.slot.photo} name={p.slot.manual?.name} /></span>
-            <span class="who-is"><b>{c?.name ?? p.slot.manual?.name}</b><small>{c ? `${setName(c)} · ${c.number}${c.variants.length > 1 ? ` · ${c.variants.find((v) => v.id === p.slot.variant)?.label ?? c.variants[0].label}` : ''}` : p.slot.manual?.set}</small></span></Row>); })}</ul></section></>}
+            <span class="who-is"><b>{c?.name ?? p.slot.manual?.name}</b><small>{c ? `${setName(c)} · ${c.number}${c.variants.length > 1 ? ` · ${c.variants.find((v) => v.id === p.slot.variant)?.label ?? c.variants[0].label}` : ''}` : p.slot.manual?.set}</small></span></Row>); })}</ul></section>
+        {others.length > 0 && <><p class="count">{others.length.toLocaleString()} {others.length === 1 ? 'card' : 'cards'} you don’t have{others.length > MOST && `, showing the first ${MOST}`}</p>
+          <div class="pick-grid">{others.slice(0, MOST).map((c) => <button key={c.key} onClick={() => setCard(c)} aria-label={`${c.name}, ${setName(c)}, missing`}><CardImage card={c} dim /><small>{setName(c)} · {c.number}</small></button>)}</div></>}</>}
+      {card && <CardSheet key={card.key} card={card} need={card.variants[0].id} openPage={openPage} close={() => setCard(null)} />}
     </>
   );
 }

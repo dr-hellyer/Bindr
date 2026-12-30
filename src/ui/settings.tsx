@@ -11,7 +11,7 @@ import { state, update, type Source, type Holds } from '../store';
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const what = (h: Holds) => count(h.binders.length, 'binder') + (h.stacks.length ? ` and ${count(h.stacks.length, 'stack')}` : '');
 
-export function Settings({ showTour }: { showTour: () => void }) {
+export function Settings({ showTour, back }: { showTour: () => void; back: () => void }) {
   const [note, setNote] = useState('');
   const save = async () => { const r = await saveBackup(); setNote(r === 'saved' ? SAVED : r === 'failed' ? 'The backup was not saved.' : ''); };
   const load = async (file?: File) => {
@@ -25,7 +25,7 @@ export function Settings({ showTour }: { showTour: () => void }) {
   };
   return (
     <main class="screen">
-      <header class="top"><h1>Settings</h1></header>
+      <header class="top"><button class="back" onClick={back} aria-label="Home">‹</button><h1>Settings</h1></header>
       <div class="form">
         <label>Price source<select value={state.source} onChange={(e) => { const v = e.currentTarget.value as Source; update((s) => { s.source = v; }); }}>
           <option value="tcgplayer">TCGplayer market price</option><option value="cardmarket">Cardmarket trend</option></select></label>

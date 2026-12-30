@@ -9,7 +9,7 @@ import { CardImage, Options } from './bits';
 import { CardSheet, type OpenPage } from './places';
 
 /** Every card held, as "key" and "key finish", and a scan's picture of it. */
-function holdings() {
+export function holdings() {
   const own = new Set<string>(), photos = new Map<string, string>();
   for (const { slot: s } of held(state)) if (s.card) {
     own.add(s.card); own.add(`${s.card} ${s.variant ?? byKey.get(s.card)?.variants[0].id}`);
@@ -27,6 +27,15 @@ const Each = () => (
       onClick={() => update((s) => { s.setEach = v; })}>{text}</button>)}</div>
 );
 
+/** How many pockets each set takes and how many are filled, by its place in `sets`. */
+export function setCounts(own: Set<string>, each: 'card' | 'finish') {
+  const m = sets.map(() => ({ all: 0, have: 0 }));
+  for (const c of cards) for (const v of each === 'card' ? [undefined] : inMaster(c)) {
+    const n = m[c.set]; n.all++; if (own.has(v ? `${c.key} ${v}` : c.key)) n.have++;
+  }
+  return m;
+}
+
 /** Where the list was left, for coming back to from a set. */
 const left = { text: '', language: '', y: 0 };
 
@@ -37,14 +46,7 @@ export function Sets({ by, open }: { /** the switch to Pokémon */ by: Component
   const [language, setLanguage] = useState(left.language);
   useLayoutEffect(() => { scrollTo(0, left.y); left.y = 0; }, []);
   const each = state.setEach;
-  /** how many pockets each set takes, by its place in `sets` */
-  const counts = useMemo(() => {
-    const m = sets.map(() => ({ all: 0, have: 0 }));
-    for (const c of cards) for (const v of each === 'card' ? [undefined] : inMaster(c)) {
-      const n = m[c.set]; n.all++; if (own.has(v ? `${c.key} ${v}` : c.key)) n.have++;
-    }
-    return m;
-  }, [own, each, loaded]);
+  const counts = useMemo(() => setCounts(own, each), [own, each, loaded]);
   const list = sets.map((s, n) => ({ s, ...counts[n] })).filter(({ s, all, have }) => all > 0 && (!language || s.language === language)
     && (text ? plain(`${s.name} ${s.date.slice(0, 4)}`).includes(plain(text.trim())) : have > 0 || !isDeck(s)))
     .sort((a, b) => b.s.date.localeCompare(a.s.date));

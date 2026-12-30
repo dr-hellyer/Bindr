@@ -472,3 +472,9 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .dot { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--ground); } .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); }
 .chart figcaption { display: flex; justify-content: space-between; margin: 12px 8px 0 68px; font-size: 12.5px; color: var(--soft); }
 .why { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid var(--line); } .why dt { color: var(--soft); } .why dd { margin: 0; text-align: right; font-weight: 600; }
+.gear { width: 44px; height: 44px; margin-right: -8px; display: grid; place-items: center; } .gear svg { width: 27px; height: 27px; fill: none; stroke: #fff; stroke-width: 1.7; stroke-linejoin: round; }
+.top .gear:focus-visible, .top .back:focus-visible { outline-color: #fff; }
+.home > .look-up { margin-bottom: 14px; } .home h2 { font-size: 19px; font-weight: 600; margin: 22px 0 10px; } .home .head { display: flex; align-items: center; justify-content: space-between; } .home .remind { margin-top: 0; } .recent { display: grid; gap: 10px; }
+.tile { width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 12px 14px 14px; border-radius: 10px; background: #fff; box-shadow: 0 0 0 1px var(--pocket), 0 3px 10px rgba(20,35,79,.08); }
+.tile .about b { font: 600 18px/1.3 Fredoka, Barlow, sans-serif; } .tile strong { font: 600 24px/1.2 Fredoka, Barlow, sans-serif; color: var(--accent); } .tile .bar { flex: 0 0 100%; }
+.faces { display: flex; gap: 4px; } .faces .mon { width: 54px; height: 54px; }
