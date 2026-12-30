@@ -8,6 +8,7 @@ import { markSaved } from '../backup';
 import { file, PAGE } from '../site';
 import { adopt, isNew, languagesInUse, parseState, photosUsed, state, update, useStore } from '../store';
 import { Binders } from './binders';
+import { leaveHello } from './hello';
 import { Home } from './home';
 import { Pokedex } from './pokedex';
 import { Scan } from './scan';
@@ -39,6 +40,8 @@ export function App() {
   const [tab, setTab] = useState<Tab | null>(null);
   const [set, setSet] = useState<string | null>(null);
   const [tour, setTour] = useState(() => !toured());
+  const [seen, setSeen] = useState(false);
+  useEffect(() => { if (ready !== false) leaveHello(ready === true).then(() => setSeen(true)); }, [ready]);
   const [open, setOpen] = useState<{ binder: string; page: number; at?: number } | null>(null);
   const shown = open?.binder;
   useEffect(() => { if (shown && state.recent[0] !== shown) update((s) => { s.recent = [shown, ...s.recent.filter((x) => x !== shown)].slice(0, 8); }); }, [shown]);
@@ -74,7 +77,7 @@ export function App() {
       {tab === 'binders' && <Binders open={open} setOpen={setOpen} scan={() => setTab('scan')} />}
       {tab === 'pokedex' && <Pokedex openPage={openPage} set={set} setSet={setSet} />}
       {tab === 'settings' && <Settings showTour={() => setTour(true)} back={() => setTab('home')} />}
-      {tour && <Tour close={() => setTour(false)} />}
+      {tour && seen && <Tour close={() => setTour(false)} />}
       <nav class="tabs">
         {TABS.map(([id, label, d]) => (
           <button key={id} class={at === id ? 'on' : ''} aria-current={at === id ? 'page' : undefined}
