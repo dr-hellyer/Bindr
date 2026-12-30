@@ -433,3 +433,13 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 @media (prefers-reduced-motion: reduce) { .tour *, .tour *::before { animation: none !important; } }
 @media (max-height: 640px) { .tour-art > .tour-hold { width: min(100%, 270px); } .tour-hold { gap: 14px; grid-template-columns: 112px 1fr; } .tour-menu b { padding: 6px 8px; font-size: 14px; } .tour-menu small:not(:first-child) { margin-top: 2px; } .tour-sheet { padding: 8px 6px 6px; gap: 3px; } .tour-sheet small { font-size: 12px; } .tour-sheet span { padding: 5px 2px; font-size: 12px; } }
 .tour header { position: relative; box-shadow: 0 1px var(--red); }
+.enlarge { display: block; width: 100%; cursor: zoom-in; }
+.zoomed { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 12px; border: 0; background: #0d1738; overflow: hidden; cursor: zoom-out; }
+.zoomed[open] { display: grid; place-items: center; }
+.zoomed::backdrop { background: none; }
+.zoom-card { position: relative; width: min(100%, calc((100dvh - 24px) * 63 / 88), 960px); animation: grow .22s ease-out; }
+.zoom-card .art-name { display: none; }
+.zoom-card > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 4.5% / 3.3%; opacity: 0; transition: opacity .2s; } .zoom-card > img.ready { opacity: 1; }
+@keyframes grow { from { transform: scale(.4); opacity: 0; } }
+.zoomed .round { position: absolute; right: 14px; top: calc(14px + env(safe-area-inset-top)); color: #fff; background: rgba(20,35,79,.9); }
+@media (prefers-reduced-motion: reduce) { .zoom-card { animation: none; } }

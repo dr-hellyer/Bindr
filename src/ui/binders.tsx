@@ -6,7 +6,7 @@ import { addBinder, emptyPage, plan, resized, state, update, type Binder, type S
 import { SIZES } from '../vision/grid';
 import { GoalBox } from './goal';
 import { Swipe } from './swipe';
-import { CardImage, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { BigPicture, CardImage, FindCard, Finishes, PriceLinks, PriceTag, setName, Sheet } from './bits';
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp } from './places';
@@ -262,7 +262,7 @@ function BinderView({ binder, page, spot, go, back }: { binder: Binder; page: nu
       {planning && <Picker planning close={() => setPlanning(false)} plan={(keys) => keep(0, keys)} pick={() => {}} />}
       {open && slotAt !== null && (
         <Sheet key={slotAt} title={card?.name ?? open.manual?.name ?? 'Still to find'} close={() => setSlotAt(null)}>
-          {card ? <><div class="detail"><CardImage card={card} photo={open.photo} /><dl>
+          {card ? <><div class="detail"><BigPicture card={card} photo={open.photo} /><dl>
               <dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.printed && <><dt>Printed</dt><dd>{card.printed}</dd></>}{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}
               <dt>Pocket</dt><dd>Page {page + 1}, {spotIn(binder, slotAt)}</dd></dl></div>
             {open.missing ? <p class="hint">This pocket is kept for a card you are still looking for.</p> : null}

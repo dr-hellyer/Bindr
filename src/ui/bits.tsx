@@ -48,6 +48,30 @@ export function CardImage({ card, dim, photo, name, dex = card?.dex[0] }: { card
   );
 }
 
+/** A card's picture that fills the screen when tapped. Tap again to close it. */
+export function BigPicture({ card, photo }: { card: Card; photo?: string }) {
+  const [open, setOpen] = useState(false);
+  if (!pictures.has(card.picture) && !picture(card.picture) && !photo) return <CardImage card={card} />;
+  return (
+    <><button class="enlarge" aria-label={`${card.name}, full screen`} onClick={() => setOpen(true)}><CardImage card={card} photo={photo} /></button>
+      {open && <FullScreen card={card} photo={photo} close={() => setOpen(false)} />}</>
+  );
+}
+
+function FullScreen({ card, photo, close }: { card: Card; photo?: string; close: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null), [sharp, setSharp] = useState(false);
+  useEffect(() => { ref.current!.showModal(); }, []);
+  const large = card.picture && picture(card.picture, 960);
+  return (
+    <dialog ref={ref} class="zoomed" aria-label={card.name} onClose={close} onClick={() => ref.current?.close()}>
+      <div class="zoom-card"><CardImage card={card} photo={photo} />
+        {/* the small one shows until this has loaded */}
+        {large && <img class={sharp ? 'ready' : ''} src={large} alt="" crossOrigin="anonymous" onLoad={() => setSharp(true)} />}</div>
+      <button class="round" aria-label="Close picture">✕</button>
+    </dialog>
+  );
+}
+
 export function PriceTag({ slot }: { slot: Slot | null }) {
   const p = slotPrice(slot, (k) => byKey.get(k));
   return <span class={`price${p ? '' : ' none'}`}>{p ? money(p) : p === undefined ? '…' : 'No price'}</span>;

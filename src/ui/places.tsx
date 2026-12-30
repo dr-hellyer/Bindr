@@ -3,7 +3,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { byKey, type Card } from '../catalog';
 import { lookUp, places, spotIn, type Place } from '../places';
 import { state } from '../store';
-import { CardImage, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
+import { BigPicture, CardImage, FindCard, PriceLinks, PriceTag, setName, Sheet } from './bits';
 
 /** Opens a binder at a page, pointing out a pocket if one is given. */
 export type OpenPage = (binder: string, page: number, at?: number) => void;
@@ -31,7 +31,7 @@ export function CardSheet({ card, photo, need, openPage, close }: { card: Card; 
   const own = useMemo(() => new Set(places(state.binders, (s) => s.card === card.key).map((p) => p.slot.variant ?? card.variants[0].id)), [state, card]);
   return (
     <Sheet title={card.name} close={close}>
-      <div class="detail"><CardImage card={card} photo={photo} />
+      <div class="detail"><BigPicture card={card} photo={photo} />
         <dl><dt>Set</dt><dd>{setName(card)}</dd><dt>Number</dt><dd>{card.number}</dd>{card.rarity && <><dt>Rarity</dt><dd>{card.rarity}</dd></>}</dl></div>
       <Places card={card} openPage={openPage} />
       <ul class="copies">{card.variants.map((v) => <li class={own.has(v.id) ? 'mine' : ''}><span>{v.label}{own.has(v.id) && <small>You have it</small>}</span><PriceTag slot={{ card: card.key, variant: v.id }} /></li>)}</ul>
