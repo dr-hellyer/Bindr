@@ -14,7 +14,7 @@ let rates: Record<string, number> | null = null;
 export let priceError = false;
 
 export const onPrices = (f: () => void) => { listeners.add(f); return () => { listeners.delete(f); }; };
-const changed = () => listeners.forEach((f) => f());
+export const changed = () => listeners.forEach((f) => f());
 
 async function cached(url: string): Promise<any> {
   const store = await Promise.resolve().then(() => globalThis.caches?.open('bindr-prices')).catch(() => undefined);
@@ -75,10 +75,9 @@ function need(set: string) {
   timer ||= setTimeout(flush, 60) as unknown as number;
 }
 
-const NATIVE: Record<Source, string> = { tcgplayer: 'USD', cardmarket: 'EUR' };
+export const NATIVE: Record<Source, string> = { tcgplayer: 'USD', cardmarket: 'EUR' };
 
-function convert(amount: number, from: string): { amount: number; currency: string } {
-  const to = state.currency;
+export function convert(amount: number, from: string, to = state.currency): { amount: number; currency: string } {
   if (from === to || !rates?.[from] || !rates[to]) return { amount, currency: from };
   return { amount: (amount / rates[from]) * rates[to], currency: to };
 }
@@ -99,6 +98,16 @@ export function slotPrice(slot: Slot | null, find: (key: string) => Card | undef
   if (slot?.manual) return slot.manual.price === null ? null : convert(slot.manual.price, slot.manual.currency);
   const card = slot?.card ? find(slot.card) : undefined;
   return card ? priceOf(card, slot!.variant ?? card.variants[0].id) : null;
+}
+
+/** A copy's price at each source, in that source's own currency. undefined: not loaded, or loading failed. */
+export function rawPrices(card: Card, variant: string): [tcgplayer: number | null, cardmarket: number | null] | undefined {
+  const set = sets[card.set].id;
+  need(set);
+  const prices = got.get(set);
+  if (!prices || !rates) return undefined;
+  const p = prices[card.key.slice(set.length + 1)]?.[variant];
+  return [p?.tcgplayer?.price ?? null, p?.cardmarket?.price ?? null];
 }
 
 export const money = (p: Price) => new Intl.NumberFormat(undefined, {

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { loadCatalog, pictures } from '../catalog';
+import { track } from '../history';
 import { onPrices } from '../prices';
 import { scanner } from '../scanner';
 import { dropUnused } from '../photos';
@@ -44,6 +45,15 @@ export function App() {
     loadExtras().then(() => loadCatalog(languages.split(','))).then(() => { if (!off) { scanner.stop(); /* card numbers have moved */ setReady(true); bump((n) => n + 1); } }, (e) => { if (!off) setReady(e.message); });
     return () => { off = true; };
   }, [languages]);
+
+  // the day's value, once prices are in and the collection has settled
+  const now = useStore();
+  useEffect(() => {
+    if (ready !== true) return;
+    let t = setTimeout(track, 1500);
+    const off = onPrices(() => { clearTimeout(t); t = setTimeout(track, 1500); });
+    return () => { clearTimeout(t); off(); };
+  }, [ready, now]);
 
   const openPage = (binder: string, page: number, at?: number) => { setOpen({ binder, page, at }); setTab('binders'); };
   if (ready !== true) return (

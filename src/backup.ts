@@ -2,6 +2,7 @@
 // backup file holds and says when there is something worth saving again.
 import { fromText, keepPhotos, readPhoto, toText } from './photos';
 import { PAGE } from './site';
+import { history, restore } from './history';
 import { held, parseState, photosUsed, state, update, type Holds, type State } from './store';
 
 /** What the last backup held. Kept beside the binders, not in the backup itself. */
@@ -56,7 +57,7 @@ export async function saveBackup(): Promise<'saved' | 'cancelled' | 'failed'> {
   try {
     const photos: Record<string, string> = {};
     for (const id of photosUsed(holds)) { const b = await readPhoto(id); if (b) photos[id] = await toText(b); }
-    const data = JSON.stringify({ ...holds, photos });
+    const data = JSON.stringify({ ...holds, photos, worth: history });
     if (PAGE) {
       const downloads = await (window as any).claude?.use('downloads');
       if (!downloads) return 'failed';
@@ -81,7 +82,7 @@ async function share(file: File): Promise<boolean> {
 
 /** Reads a backup file; `use` puts it in place of what is here. */
 export async function openBackup(file: File): Promise<{ state: State; use: () => Promise<void> }> {
-  const text = await file.text(), s = parseState(text);
-  const photos = new Map(Object.entries((JSON.parse(text).photos ?? {}) as Record<string, string>).map(([id, t]) => [id, fromText(t)]));
-  return { state: s, use: async () => { await keepPhotos(photos); update((d) => Object.assign(d, s)); markSaved(); } };
+  const text = await file.text(), s = parseState(text), raw = JSON.parse(text);
+  const photos = new Map(Object.entries((raw.photos ?? {}) as Record<string, string>).map(([id, t]) => [id, fromText(t)]));
+  return { state: s, use: async () => { await keepPhotos(photos); update((d) => Object.assign(d, s)); restore(raw.worth); markSaved(); } };
 }

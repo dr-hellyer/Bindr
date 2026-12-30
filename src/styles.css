@@ -462,3 +462,13 @@ h1, h2, .btn, .either button { font-family: Fredoka, Barlow, sans-serif; }
 .options summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-top: -4px; border: solid var(--ink); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .2s; } .options[open] summary::after { transform: rotate(225deg); margin-top: 4px; }
 .options .inside { padding: 2px 12px 12px; } .options .by { margin-bottom: 10px; } .options .view { margin: 0; } .options .filters { margin-bottom: 0; }
 .check { margin: 0 0 14px; text-decoration: none; }
+.value { margin: 0 0 14px; } .value summary { padding-block: 9px; font: inherit; } .value .worth { margin: 0; white-space: normal; }
+.value .worth small { display: block; color: var(--ink); } .arrow { font-style: normal; font-size: 11px; } .arrow.up { color: var(--teal); } .arrow.down { color: var(--red); }
+.value .three { margin: 4px 0 12px; } .change { color: var(--soft); } .change b { color: var(--ink); }
+.chart { margin: 10px 0 0; } .reading { font-size: 14.5px; color: var(--soft); margin-bottom: 14px; } .reading b { color: var(--ink); }
+.plot { position: relative; height: 120px; margin: 0 8px 0 68px; touch-action: pan-y; cursor: crosshair; } .plot svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.plot polyline { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; } .plot .grid { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.plot small { position: absolute; right: 100%; padding-right: 10px; font-size: 12.5px; white-space: nowrap; color: var(--soft); transform: translateY(-50%); } .plot .high { top: 0; } .plot .low { top: 100%; }
+.dot { position: absolute; width: 10px; height: 10px; margin: -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--ground); } .cross { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--soft); }
+.chart figcaption { display: flex; justify-content: space-between; margin: 12px 8px 0 68px; font-size: 12.5px; color: var(--soft); }
+.why { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 14px 0 2px; padding-top: 12px; border-top: 1px solid var(--line); } .why dt { color: var(--soft); } .why dd { margin: 0; text-align: right; font-weight: 600; }

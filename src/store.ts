@@ -28,7 +28,7 @@ export function parseState(text: string): State {
       throw new Error('That backup is damaged.');
   for (const x of s.stacks ?? [])
     if (typeof x.name !== 'string' || !Array.isArray(x.items) || x.items.some((i: any) => !i?.slot || !(i.count > 0))) throw new Error('That backup is damaged.');
-  delete s.photos; // a backup's pictures are read separately
+  delete s.photos; delete s.worth; // a backup's pictures and price history are read separately
   return { ...blank, ...s };
 }
 

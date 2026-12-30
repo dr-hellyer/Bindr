@@ -10,6 +10,7 @@ import { BigPicture, CardImage, CheckPrice, FindCard, Finishes, PriceLinks, Pric
 import { keepPhotos } from '../photos';
 import { spotIn } from '../places';
 import { LookUp, type OpenPage } from './places';
+import { Value } from './value';
 import { NewStack, PickStack, Said, size, StackList, type Note, StackView, stackWorth } from './stacks';
 import { ask } from './ask';
 import { BackupReminder } from './backup';
@@ -215,7 +216,7 @@ export function Binders({ open, setOpen, scan }: { open: Open; setOpen: (o: Open
       <div class="either by" role="radiogroup" aria-label="Show">{([['binders', 'Binders'], ['stacks', 'Stacks']] as const).map(([v, text]) =>
         <button role="radio" aria-checked={state.shelf === v} class={state.shelf === v ? 'on' : ''} onClick={() => update((s) => { s.shelf = v; })}>{text}</button>)}</div>
       <BackupReminder />
-      {n > 0 && <p class="worth"><b>{sum.text}</b> across {plural(n, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</p>}
+      {n > 0 && <Value><b>{sum.text}</b> across {plural(n, 'card')}{sum.missing > 0 && `, ${sum.missing} without a price`}</Value>}
       {stacks && !state.stacks.length && <div class="empty"><p>Stacks are for cards that aren’t in a binder: bulk boxes, doubles, trades. Scan cards in, and Bindr counts and prices the pile.</p>
         <button class="btn" onClick={() => setAdding(true)}>New stack</button></div>}
       {!stacks && !state.binders.length && <div class="empty"><p>No binders yet. Scan a page to start one, or create an empty binder and fill its pockets yourself.</p>
