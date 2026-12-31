@@ -11,7 +11,8 @@ import { DIM, Tracker, type Match, type Track } from './tracker';
 export interface Seen { id: number; quad: Quad; looks: number; matches: Match[]; /** a printed stand-in, not a card */ blank?: boolean }
 export type ToWorker =
   | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean }
-  | { type: 'frame'; bitmap: ImageBitmap; still: boolean }
+  /** `hold`: the live view stopped at this frame, so read it as closely as a photo, without losing what is known */
+  | { type: 'frame'; bitmap: ImageBitmap; still: boolean; hold?: boolean }
   | { type: 'cut'; /** one card's id, or all */ only?: number }
   | { type: 'reset' };
 export type FromWorker =
@@ -177,13 +178,13 @@ const scaled = (q: Quad, by: number) => q.map(([x, y]) => [x * by, y * by]) as Q
 /** The last frame had nothing left to read. */
 let resting = false;
 
-async function frame(bitmap: ImageBitmap, still: boolean) {
+async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   const t0 = performance.now();
   const { width: w, height: h } = bitmap;
   const tracker = still ? new Tracker() : live;
   // following a page already read needs less detail than reading one
-  const calm = !still && tracker.tracks.length > 0 && tracker.tracks.length <= 12 && resting;
-  const { boxes, px, cw, ch, gain } = await detect(bitmap, still ? 1280 : calm ? 640 : gpu ? 800 : 736);
+  const close = still || hold, calm = !close && tracker.tracks.length > 0 && tracker.tracks.length <= 12 && resting;
+  const { boxes, px, cw, ch, gain } = await detect(bitmap, close ? 1280 : calm ? 640 : gpu ? 800 : 736);
   tracker.update(boxes);
   const paper = (t: Track) => isPaper(px, cw, ch, scaled(t.quad, gain), t.blank);
   for (const t of tracker.tracks) if (!t.missed) {
@@ -198,7 +199,7 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
   last = tracker;
 
   const t1 = performance.now();
-  const due = tracker.due(still ? 60 : budget, t1, still);
+  const due = tracker.due(close ? 60 : budget, t1, close);
   resting = !due.length;
   let reads = 0;
   const size = 3 * EYE * EYE;
@@ -240,7 +241,7 @@ async function frame(bitmap: ImageBitmap, still: boolean) {
     t.blank = (t.matches[0]?.sim ?? 0) < 0.85 && paper(t);
     if (t.blank) t.matches = [];
   });
-  if (!still && due.length) {
+  if (!close && due.length) {
     const each = (performance.now() - t1) / due.length;
     // spend about as long reading cards as finding them
     budget = Math.max(1, Math.min(9, Math.round(Math.max(250, t1 - t0) / each)));
@@ -259,7 +260,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
     if (data.type === 'init') await init(data);
     else if (data.type === 'reset') live = new Tracker();
     else if (data.type === 'cut') await cut(data.only);
-    else await frame(data.bitmap, data.still);
+    else await frame(data.bitmap, data.still, data.hold);
   } catch (e) {
     post({ type: 'failed', message: e instanceof Error ? e.message : String(e) });
   }

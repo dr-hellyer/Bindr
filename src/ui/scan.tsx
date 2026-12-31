@@ -37,17 +37,20 @@ type Mode = 'off' | 'live' | 'photo';
  * What was being scanned when another tab was opened, to come back to it. The
  * camera itself is off meanwhile. `cards`: the card list then, as a view refers to cards by place.
  */
-let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[]; piled: number[] } | null = null;
+let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[]; piled: number[]; held: ImageBitmap | null } | null = null;
 
 export function Scan({ openPage }: { openPage: OpenPage }) {
   const [, bump] = useState(0);
   const video = useRef<HTMLVideoElement>(null), canvas = useRef<HTMLCanvasElement>(null);
   const [back] = useState(left);
-  /** a photo's cards are still good, unless the languages changed */
-  const same = back?.mode === 'photo' && back.view.cards.length > 0 && back.cards === cards;
+  /** a photo's cards are still good, and a held page's, unless the languages changed */
+  const same = (back?.mode === 'photo' || !!back?.held) && back.view.cards.length > 0 && back.cards === cards;
   const [mode, setMode] = useState<Mode>(back?.sample && !same ? 'off' : back?.mode ?? 'off');
   const [photo, setPhoto] = useState<ImageBitmap | null>(back?.photo ?? null);
   const seenPhoto = useRef(same ? back!.photo : null);
+  /** The live view stopped at this picture, to go over the page without holding the phone still. */
+  const [page, setPage] = useState<ImageBitmap | null>(same ? back!.held : null), [reading, setReading] = useState(false);
+  const stopped = useRef(!!page), stillPage = useRef<HTMLCanvasElement>(null);
   const [camError, setCamError] = useState('');
   const [view, setView] = useState<View>(same ? back!.view : NOTHING);
   const [fixes, setFixes] = useState<Map<number, Fix>>(same ? back!.fixes : new Map());
@@ -75,7 +78,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const [torch, setTorch] = useState<boolean | null>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
   const [sample, setSample] = useState<Sample | null>(back?.sample ?? null);
-  left = { mode, photo, sample, view, fixes, cards, piled };
+  left = { mode, photo, sample, view, fixes, cards, piled, held: page };
   useEffect(() => { if (PAGE) fetch(file('samples/scans.json')).then((r) => r.json()).then(setSamples, () => {}); }, []);
   const status = scanner.status;
 
@@ -114,19 +117,44 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   useEffect(() => {
     if (mode !== 'live' || status.state !== 'ready') return;
     let off = false;
-    scanner.reset(); setFixes(new Map());
+    if (!stopped.current) { scanner.reset(); setFixes(new Map()); }
     (async () => {
       while (!off) {
         const v = video.current;
-        if (!v || v.readyState < 2 || document.hidden) { await new Promise((r) => setTimeout(r, 100)); continue; }
+        if (!v || v.readyState < 2 || document.hidden || stopped.current) { await new Promise((r) => setTimeout(r, 100)); continue; }
         try {
           const seen = await scanner.scan(await createImageBitmap(v), false);
-          if (!off) setView(seen);
+          if (!off && !stopped.current) setView(seen);
         } catch { return; }
       }
     })();
     return () => { off = true; };
   }, [mode, status.state]);
+
+  /** Stops at the sharpest of a few frames, as the tap itself shakes the phone, and reads that one closely. */
+  const holdPage = async () => {
+    const v = video.current;
+    if (!v || v.readyState < 2 || stopped.current) return;
+    stopped.current = true; setReading(true);
+    let best: ImageBitmap | undefined, top = -1;
+    try {
+      for (let i = 0, end = performance.now() + 700; i < 6 && (i < 2 || performance.now() < end); i++) {
+        if (i) await nextFrame(v);
+        const b = await createImageBitmap(v), sharp = sharpness(b);
+        if (sharp > top) { best?.close(); best = b; top = sharp; } else b.close();
+      }
+      navigator.vibrate?.(20); setPage(best!);
+      const seen = await scanner.scan(await createImageBitmap(best!), false, true);
+      if (!stopped.current) return;
+      setView(seen);
+      if (!seen.cards.length) { letGo(); setToast({ text: 'No cards found. Fill the frame with the page and try again.' }); }
+    } catch { letGo(); } finally { setReading(false); }
+  };
+  const letGo = () => { stopped.current = false; setPage(null); };
+  useEffect(() => {
+    const c = stillPage.current; if (!page || !c) return;
+    c.width = page.width; c.height = page.height; c.getContext('2d')!.drawImage(page, 0, 0);
+  }, [page]);
 
   useEffect(() => {
     if (mode !== 'photo' || !photo || sample || status.state !== 'ready') return;
@@ -142,6 +170,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     return () => { off = true; };
   }, [mode, photo, status.state]);
 
+  useEffect(() => { if (mode !== 'live') letGo(); }, [mode]);
   useEffect(() => { setOne(null); setAsPage(false); setAdded(null); streak.current = 0; }, [mode, photo]);
   // one card or a page? a live view has to say the same thing three times, so sweeping over a page doesn't flicker
   useEffect(() => {
@@ -322,6 +351,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
           for (const b of s.binders) while (b.pages.length > (before.get(b.id)?.pages.length ?? Infinity) && b.pages.at(-1)!.slots.every((x) => !x)) b.pages.pop();
         });
       } });
+      letGo();
     } finally { saving.current = false; }
   };
   const savePage = async (binderId: string) => {
@@ -344,6 +374,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       });
       navigator.vibrate?.(30);
       setToast({ text: `Saved ${said.join(' and ')} of ${b.name}.`, go: () => openPage(binderId, at) });
+      letGo();
     } finally { saving.current = false; frozen.current = null; }
   };
 
@@ -399,7 +430,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     const slots = loose.map((i) => i.slot!), ids = loose.map((i) => i.c.id);
     if (!slots.length) return;
     const text = toStack(id, slots);
-    setPiled((l) => [...l, ...ids]); navigator.vibrate?.(30);
+    setPiled((l) => [...l, ...ids]); navigator.vibrate?.(30); letGo();
     setToast({ text, go: () => openPage(id, 0), undo: () => {
       update((s) => { const x = s.stacks.find((y) => y.id === id); if (x) pile(x, slots, -1); });
       setPiled((l) => l.filter((i) => !ids.includes(i))); setToast(null);
@@ -420,13 +451,14 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const replaces = openItem?.card ? state.binders.map((b) => ({ b, spot: spotFor(b, openItem.card, openItem.slot?.variant) })).filter((x) => x.spot.why === 'kept') : [];
   return (
     <main class="scan">
-      {mode === 'live' ? <video ref={video} playsInline muted /> : <canvas ref={still} class="still" />}
+      {mode === 'live' ? <><video ref={video} playsInline muted />{page && <canvas ref={stillPage} class="still" />}</> : <canvas ref={still} class="still" />}
       <canvas ref={canvas} class="overlay" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { clearTimeout(press.current?.timer); press.current = null; }} onContextMenu={(e) => e.preventDefault()} />
       <div class="scan-top">
         <button class="round" aria-label="Stop scanning" onClick={() => { setMode('off'); setView(NOTHING); }}>✕</button>
         {single ? <div class="sum"><b>Single card</b><small>{added?.id === single.c.id ? 'Show the next one' : single.card ? 'Add it below' : 'Hold it steady'}</small></div> : <div class="sum" aria-live="off"><b>{known.length || blanks ? sum.text : 'Looking…'}</b>
           <small>{view.cards.length ? `${known.length} of ${view.cards.length - blanks} cards${hunted ? ` · ${hunted} wanted` : ''}${blanks ? ` · ${blanks} to find` : ''}${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Show a page, or one card up close'}</small></div>}
-        {torch !== null && <button class={`round${torch ? ' on' : ''}`} aria-label="Light" aria-pressed={torch} onClick={() => {
+        {page && <span class="held">Snapshot</span>}
+        {torch !== null && !page && <button class={`round${torch ? ' on' : ''}`} aria-label="Light" aria-pressed={torch} onClick={() => {
           const track = (video.current?.srcObject as MediaStream)?.getVideoTracks()[0];
           track?.applyConstraints({ advanced: [{ torch: !torch } as MediaTrackConstraintSet] }).then(() => setTorch(!torch)).catch(() => {});
         }}>☀</button>}
@@ -440,15 +472,18 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         put={put} pocket={(start) => stack ? setAdded({ id: single.c.id, text: toStack(start, [single.slot!]), go: () => openPage(start, 0) }) : setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id, start })} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
         openPage={openPage} all={() => setCopies(single.card)} page={() => setAsPage(true)} next={mode === 'photo' ? <PhotoButton text="Next photo" /> : null} />
       : <div class="scan-foot">
-        {known.length > 0 && !toast && <p class="hint">Tap a card to change its finish. Hold for details or to add just that card.</p>}
+        {known.length > 0 && !toast && !reading && <p class="hint">{page ? 'You can move the phone now. ' : ''}Tap a card to change its finish. Hold it for details or to add just that card.</p>}
+        {mode === 'live' && status.state === 'ready' && (page || reading
+          ? <button class="btn quiet shutter" disabled={reading} onClick={letGo}>{reading ? 'Reading the page…' : 'Back to live view'}</button>
+          : <button class="btn quiet shutter" disabled={!view.cards.length} onClick={holdPage}><i />Take snapshot</button>)}
         <div class="row">
           <select aria-label="Save to" value={state.target ?? ''} onChange={(e) => { const v = e.currentTarget.value; if (v === 'new' || v === 'pile') { frozen.current = null; (v === 'new' ? setMaking : setStacking)(true); e.currentTarget.value = state.target ?? ''; } else update((s) => { s.target = v || null; }); }}>
             {!target && !stack && <option value="">No binder yet</option>}
             <optgroup label="Binders">{state.binders.map((b) => <option value={b.id}>{b.name}</option>)}<option value="new">New binder…</option></optgroup>
             <optgroup label="Stacks">{state.stacks.map((x) => <option value={x.id}>{x.name}</option>)}<option value="pile">New stack…</option></optgroup>
           </select>
-          {stack ? <button class="btn" disabled={!loose.length} onClick={() => stackPage(stack.id)}>{loose.length ? `Add ${loose.length} ${loose.length === 1 ? 'card' : 'cards'}` : known.length ? 'Added' : 'Add cards'}</button>
-          : <button class="btn" disabled={!known.length && !blanks} onClick={save}>Save page</button>}
+          {stack ? <button class="btn" disabled={!loose.length || reading} onClick={() => stackPage(stack.id)}>{loose.length ? `Add ${loose.length} ${loose.length === 1 ? 'card' : 'cards'}` : known.length ? 'Added' : 'Add cards'}</button>
+          : <button class="btn" disabled={reading || (!known.length && !blanks)} onClick={save}>Save page</button>}
           {mode === 'photo' && !sample && <PhotoButton text="Next photo" />}
         </div>
       </div>}
@@ -509,6 +544,18 @@ function SingleCard({ c, card, slot, hunted, target, added, again, finish, choos
         {!added && <button class="text-btn" onClick={page}>It’s a binder page</button>}{next}</div>
     </section>
   );
+}
+
+/** Waits for the camera's next picture, and a little more, so that a few of them cover the shake of a tap. */
+const nextFrame = (v: HTMLVideoElement) => new Promise<unknown>((r) => { setTimeout(r, 350); setTimeout(() => ('requestVideoFrameCallback' in v ? v.requestVideoFrameCallback(r) : setTimeout(r, 40)), 60); });
+
+/** How crisp the middle of a picture is: the difference between neighbouring pixels. Only for comparing frames of one scene. */
+function sharpness(b: ImageBitmap): number {
+  const n = Math.min(480, b.width, b.height), c = new OffscreenCanvas(n, n), g = c.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(b, (b.width - n) / 2, (b.height - n) / 2, n, n, 0, 0, n, n);
+  const px = g.getImageData(0, 0, n, n).data; let sum = 0;
+  for (let y = 0; y < n - 2; y += 2) for (let x = 0; x < n - 2; x++) { const i = (y * n + x) * 4 + 1; sum += (px[i] - px[i + 8]) ** 2 + (px[i] - px[i + 8 * n]) ** 2; }
+  return sum;
 }
 
 /** Photo pixels -> screen pixels. The whole picture shows: what you see is what is scanned. */

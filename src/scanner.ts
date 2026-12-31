@@ -49,10 +49,10 @@ class Scanner {
   retry() { this.cutting = []; clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.start(); }
   reset() { this.send({ type: 'reset' }); }
 
-  scan(bitmap: ImageBitmap, still: boolean): Promise<SeenMessage> {
+  scan(bitmap: ImageBitmap, still: boolean, hold = false): Promise<SeenMessage> {
     return new Promise((done, fail) => {
       this.waiting.push({ done, fail });
-      this.worker!.postMessage({ type: 'frame', bitmap, still } satisfies ToWorker, [bitmap]);
+      this.worker!.postMessage({ type: 'frame', bitmap, still, hold } satisfies ToWorker, [bitmap]);
     });
   }
 

@@ -546,3 +546,7 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .fill-in li { display: grid; padding: 10px 12px; border-radius: 10px; background: var(--pocket); } .fill-in small, .tick small, .went small { display: block; color: var(--soft); line-height: 1.3; }
 .fill fieldset { margin: 0; padding: 0; border: 0; } .fill legend { margin-bottom: 4px; font-weight: 600; } .fill .tick { display: flex; align-items: center; gap: 12px; padding: 8px 0; } .fill .tick + .tick { border-top: 1px solid var(--line); }
 .went button { display: grid; grid-template-columns: 46px 1fr; gap: 12px; align-items: center; width: 100%; text-align: left; } .went .art-name { display: none; }
+.shutter { display: flex; align-items: center; justify-content: center; gap: 10px; margin: 0 auto 10px; min-width: 210px; pointer-events: auto; }
+.shutter i { width: 20px; height: 20px; border-radius: 50%; background: var(--red); box-shadow: 0 0 0 3px #fff, 0 0 0 5px var(--red); }
+.held { padding: 6px 12px; border-radius: 999px; background: var(--gold); color: var(--navy); font: 600 15px Fredoka, Barlow, sans-serif; }
+@media (max-height: 640px) { .scan-foot:not(.one) .hint { display: none; } }
