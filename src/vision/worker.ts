@@ -200,6 +200,8 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
 
   const t1 = performance.now();
   const due = tracker.due(close ? 60 : budget, t1, close);
+  // read before, but never well: the page may have been moving
+  if (hold) for (const t of tracker.tracks) if (!t.missed && !due.includes(t) && (t.matches[0]?.sim ?? 0) < 0.85) due.push(t);
   resting = !due.length;
   let reads = 0;
   const size = 3 * EYE * EYE;
@@ -237,6 +239,10 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   due.forEach((t, i) => {
     tracker.look(t, prints[i]);
     t.matches = index.search(t.sum);
+    if (hold && t.looks > 1) { // one clear look can say more than all the blurry ones before it
+      const alone = index.search(prints[i]);
+      if ((alone[0]?.sim ?? 0) > (t.matches[0]?.sim ?? 0)) { t.sum.set(prints[i]); t.looks = 1; t.matches = alone; }
+    }
     // a real card this pale would still match its own picture closely
     t.blank = (t.matches[0]?.sim ?? 0) < 0.85 && paper(t);
     if (t.blank) t.matches = [];

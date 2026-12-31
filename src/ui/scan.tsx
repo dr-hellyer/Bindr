@@ -50,6 +50,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const seenPhoto = useRef(same ? back!.photo : null);
   /** The live view stopped at this picture, to go over the page without holding the phone still. */
   const [page, setPage] = useState<ImageBitmap | null>(same ? back!.held : null), [reading, setReading] = useState(false);
+  /** how sharp the last few live frames were */ const crisp = useRef<number[]>([]);
   const stopped = useRef(!!page), stillPage = useRef<HTMLCanvasElement>(null);
   const [camError, setCamError] = useState('');
   const [view, setView] = useState<View>(same ? back!.view : NOTHING);
@@ -123,7 +124,9 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         const v = video.current;
         if (!v || v.readyState < 2 || document.hidden || stopped.current) { await new Promise((r) => setTimeout(r, 100)); continue; }
         try {
-          const seen = await scanner.scan(await createImageBitmap(v), false);
+          const now = await createImageBitmap(v);
+          crisp.current = [...crisp.current.slice(-7), sharpness(now)];
+          const seen = await scanner.scan(now, false);
           if (!off && !stopped.current) setView(seen);
         } catch { return; }
       }
@@ -131,23 +134,25 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     return () => { off = true; };
   }, [mode, status.state]);
 
-  /** Stops at the sharpest of a few frames, as the tap itself shakes the phone, and reads that one closely. */
+  /** Stops at the first frame as sharp as the live view has been, as the tap itself shakes the phone, or else the sharpest; and reads it closely. */
   const holdPage = async () => {
     const v = video.current;
     if (!v || v.readyState < 2 || stopped.current) return;
     stopped.current = true; setReading(true);
-    let best: ImageBitmap | undefined, top = -1;
+    let best: ImageBitmap | undefined, top = -1; const usual = Math.max(0, ...crisp.current);
     try {
-      for (let i = 0, end = performance.now() + 700; i < 6 && (i < 2 || performance.now() < end); i++) {
+      for (let i = 0, end = performance.now() + 2000; i < 3 || (top < usual * 0.75 && performance.now() < end); i++) {
         if (i) await nextFrame(v);
         const b = await createImageBitmap(v), sharp = sharpness(b);
         if (sharp > top) { best?.close(); best = b; top = sharp; } else b.close();
+        if (usual && top >= usual * 0.75) break;
       }
       navigator.vibrate?.(20); setPage(best!);
       const seen = await scanner.scan(await createImageBitmap(best!), false, true);
       if (!stopped.current) return;
       setView(seen);
       if (!seen.cards.length) { letGo(); setToast({ text: 'No cards found. Fill the frame with the page and try again.' }); }
+      else if (top < usual * 0.4) setToast({ text: 'That one came out blurry. If cards are wrong, go back to live view and try again.' });
     } catch { letGo(); } finally { setReading(false); }
   };
   const letGo = () => { stopped.current = false; setPage(null); };
