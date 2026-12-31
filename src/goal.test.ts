@@ -2,11 +2,11 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { loadCatalog, sets } from './catalog';
-import { artists, cards } from './catalog';
-import { artistGoal, find, follow, progress, read, setGoal } from './goal';
+import { artists, byKey, cards } from './catalog';
+import { artistGoal, find, follow, inPlace, progress, read, setGoal } from './goal';
 import { inMaster } from './ui/sets';
 import { spotFor } from './order';
-import type { Binder, Goal } from './store';
+import type { Binder, Goal, Slot } from './store';
 
 beforeAll(async () => {
   globalThis.fetch = (async (u: string) => ({ ok: true, json: async () => JSON.parse(readFileSync(`public/${String(u).replace(/^\//, '')}`, 'utf8')) })) as any;
@@ -120,4 +120,68 @@ describe('completing a set', () => {
     }
     expect(wrong).toEqual([]);
   }, 60000);
+});
+
+describe('a binder kept in order', () => {
+  const card = (d: number): Slot => ({ card: cards.find((c) => c.dex.length === 1 && c.dex[0] === d)!.key });
+  const have = [1, 2, 4, 7, 9, 10, 12, 13, 16, 18, 20, 21, 22, 25, 28, 29, 30, 33, 36];
+  const page = (from: number, size = 9): (Slot | null)[] => Array.from({ length: size }, (_, i) => (have.includes(from + i) ? card(from + i) : null));
+  let items: ReturnType<typeof ask>['items'] = []; beforeAll(() => { items = ask('one of every pokemon, in order').items; });
+  const book = (...slots: (Slot | null)[][]): Binder => ({ id: 'b', name: 'b', rows: 3, cols: 3, pages: slots.map((s) => ({ slots: s })) });
+  const say = (b: Binder, n: number) => b.pages.slice(0, n).map((p) => p.slots.map((s) => (!s ? '.' : s.card ? `${byKey.get(s.card)!.dex[0]}!` : s.missing ? s.dex ?? '?' : 'x')).join(' '));
+  const ideal = ['1! 2! 3 4! 5 6 7! 8 9!', '10! 11 12! 13! 14 15 16! 17 18!', '19 20! 21! 22! 23 24 25! 26 27', '28! 29! 30! 31 32 33! 34 35 36!'];
+  const done = (...slots: (Slot | null)[][]) => { const b = book(...slots); follow(b, items); const again = JSON.stringify(b); follow(b, items); expect(JSON.stringify(b)).toBe(again); expect(progress(b, items).absent).toEqual([]); return b; };
+  it('puts each placeholder where its card belongs', () => {
+    const b = done(page(1), page(10), page(19), page(28)); expect(say(b, 4)).toEqual(ideal); expect(b.pages.length).toBe(114);
+  });
+  it('keeps room for a page left out, and sorts pages scanned out of turn', () => {
+    expect(say(done(page(1), page(28)), 4)).toEqual(['1! 2! 3 4! 5 6 7! 8 9!', '10 11 12 13 14 15 16 17 18', '19 20 21 22 23 24 25 26 27', ideal[3]]);
+    expect(say(done(page(28), page(10), page(19), page(1)), 4)).toEqual(ideal);
+  });
+  it('is not thrown off by a card not recognised, a wrong one, or paper placeholders', () => {
+    const a = page(1); a[4] = { photo: 'p' }; expect(say(done(a, page(10)), 2)).toEqual(['1! 2! 3 4! x 6 7! 8 9!', ideal[1]]);
+    const w = page(1); w[4] = card(150); const b = done(w, page(10)); expect(say(b, 2)).toEqual(['1! 2! 3 4! 150! 6 7! 8 9!', ideal[1]]);
+    expect(b.pages.flatMap((p) => p.slots).filter((s) => s?.dex === 5).length).toBe(1);
+    expect(say(done(page(1).map((s) => s ?? { missing: true }), page(10)), 2)).toEqual(ideal.slice(0, 2));
+  });
+  it('puts right what an earlier goal filled in the wrong places', () => {
+    const b = book(page(10)); b.pages[0].slots = b.pages[0].slots.map((s, i) => s ?? { missing: true, auto: true, dex: i }); follow(b, items); expect(say(b, 2)).toEqual(['1 2 3 4 5 6 7 8 9', ideal[1]]);
+  });
+  it('copes with a generation that starts on a new page', () => {
+    const gen1 = [...Array.from({ length: 7 }, (_, i) => (i % 2 ? null : card(145 + i))), null, null], gen2 = Array.from({ length: 9 }, (_, i) => (i % 2 ? null : card(152 + i)));
+    const b = done(gen1, gen2), at = b.pages.findIndex((p) => p.slots[0]?.card === gen1[0]!.card);
+    expect(b.pages.slice(at, at + 2).map((p) => p.slots.map((s) => (s?.card ? '!' : s?.dex ?? '.')).join(' '))).toEqual(['! 146 ! 148 ! 150 ! . .', '! 153 ! 155 ! 157 ! 159 !']);
+  });
+  it('leaves jumbled binders as they are', () => {
+    const slots = [[7, 1, 12, 4, 2, 30, 9, 21, 13], [36, 10, 16, 33, 18, 25, 28, 20, 29]].map((p) => p.map(card)), b = book(...slots); expect(inPlace(b, items)).toBe(null);
+    follow(b, items); expect(b.pages.slice(0, 2).map((p) => p.slots)).toEqual(slots);
+  });
+  it('knows "every pokemon in order" means one of each', () => {
+    for (const t of ['every pokemon in order', 'All Pokémon', 'all the pokemon in pokedex order']) expect(ask(t).items.length).toBe(items.length);
+    expect(ask('every pokemon card').items.length).toBe(0); expect(ask('every ghost pokemon').r.each).toBe('card');
+  });
+  it('never loses a card or moves it to another pocket, however messy the binder', () => {
+    let seed = 7; const rnd = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    const by = Array.from({ length: 200 }, (_, i) => card(i + 1)), few = items.slice(0, 180);
+    let ordered = 0;
+    for (let t = 0; t < 1500; t++) {
+      const [rows, cols] = [[3, 3], [5, 5], [2, 2], [3, 4]][rnd(4)], size = rows * cols, full = rnd(10), mess = rnd(4) * 8;
+      const pages = Array.from({ length: 1 + rnd(7) }, () => { const from = rnd(8) * size + (rnd(5) ? 0 : rnd(size)); return { slots: Array.from({ length: size }, (_, at) => {
+        if (rnd(100) < mess) return [by[rnd(200)], { photo: 'x' }, { missing: true as const }, { missing: true as const, auto: true as const, dex: 1 + rnd(200) }][rnd(4)];
+        return rnd(10) < full ? by[(from + at) % 200] : null; }) }; });
+      // each one marked, to follow it
+      pages.forEach((p, n) => { p.slots = p.slots.map((s: Slot | null, at) => (s && !s.missing ? { ...s, note: { text: `${n} ${at}` } } : s)); });
+      const marks = (b: Binder) => b.pages.map((p) => p.slots.flatMap((s, at) => (s && !s.missing ? [`${s.card ?? 'x'} ${s.note!.text} @${at}`] : [])).join()).filter(Boolean).sort();
+      const b: Binder = { id: 'b', name: 'b', rows, cols, pages }, was = marks(b);
+      const unknown = pages.flatMap((p) => p.slots as (Slot | null)[]).filter((x) => x && !x.card && !x.auto).length, sorted = !!inPlace(b, few); if (sorted) ordered++;
+      follow(b, few);
+      expect(marks(b)).toEqual(was);
+      expect(b.pages.every((p) => p.slots.length === size)).toBe(true);
+      // which Pokémon an unknown card may be can look different once the pages are sorted
+      expect(progress(b, few).absent.length).toBeLessThanOrEqual(unknown);
+      if (!sorted) continue;
+      const kept = b.pages.flatMap((p) => p.slots).flatMap((s) => (s?.auto ? [s.dex] : [])); expect(new Set(kept).size).toBe(kept.length);
+    }
+    expect(ordered).toBeGreaterThan(300); expect(ordered).toBeLessThan(1400);
+  }, 60_000);
 });

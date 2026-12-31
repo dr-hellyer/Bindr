@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 import { byKey, loaded } from '../catalog';
-import { find, follow, progress, read, type Each, type Order } from '../goal';
+import { find, follow, inPlace, progress, read, type Each, type Order } from '../goal';
 import { slotPrice, total } from '../prices';
 import { state, update, type Binder, type Goal } from '../store';
 import { Sheet } from './bits';
@@ -45,7 +45,8 @@ function GoalSheet({ binder, close }: { binder: Binder; close: () => void }) {
   const set = (g: Partial<Goal>) => setGoal((old) => ({ ...old, ...g }));
   const reading = useMemo(() => read(goal), [goal, loaded]);
   const found = useMemo(() => find(reading, goal), [reading]);
-  const at = useMemo(() => progress(binder, found.items), [binder, found]);
+  const starts = useMemo(() => inPlace(binder, found.items), [binder, found]), at = useMemo(() => progress(binder, found.items, starts), [binder, found]);
+  const room = starts && at.absent.length > 0, jumbled = !starts && at.have >= 3 && at.absent.length > 0;
   const all = found.items.length, pockets = binder.rows * binder.cols;
   const cost = total(at.have < all && reading.each !== 'pokemon' && all <= MOST
     ? found.items.map((i) => (i.card ? slotPrice({ card: i.card.key, variant: i.variant }, (k) => byKey.get(k)) : null)) : []);
@@ -80,6 +81,8 @@ function GoalSheet({ binder, close }: { binder: Binder; close: () => void }) {
               : all > MOST ? <p><b>{all.toLocaleString()}</b> is too many for one binder. Narrow it down with a set, a type or a generation.</p>
               : <p><b>{all.toLocaleString()}</b> {all === 1 ? 'pocket' : 'pockets'}, {count(Math.ceil(all / pockets), 'page')} of {binder.cols} × {binder.rows}{at.have > 0 && `. You have ${at.have.toLocaleString()}`}
                 {cost.missing < all && reading.each !== 'pokemon' && <small>All of them come to about {cost.text} today{cost.missing > 0 && `, not counting ${cost.missing.toLocaleString()} without a price`}.</small>}</p>}
+            {good && room && <p><small>Your cards are in this order, so each placeholder goes where its card belongs. Pages you haven’t scanned are added in their place.</small></p>}
+            {good && jumbled && <p><small>Your cards aren’t in this order, so the placeholders take the empty pockets, then new pages.</small></p>}
             {at.stale > 0 && good && <p><small>{count(at.stale, 'placeholder')} from the old goal will go. Your cards stay where they are.</small></p>}
           </div></>}
       </>}

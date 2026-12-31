@@ -2,7 +2,8 @@
 // from generations I and II, no promos") and finds the cards it asks for.
 import { artists, byKey, cards, LANGUAGES, languageName, loaded, plain, sets, species, type Card, type CardSet, type Species } from './catalog';
 import { dexOf } from './order';
-import { plan, type Binder, type Goal, type Slot } from './store';
+import { append } from './fill';
+import { emptyPage, plan, type Binder, type Goal, type Page, type Slot } from './store';
 
 export type Each = 'card' | 'finish' | 'pokemon';
 export type Order = 'dex' | 'date';
@@ -184,8 +185,11 @@ export function read(goal: Pick<Goal, 'text'> & Partial<Goal>): Reading {
   said.push(`${list(languages.map((l) => languageName(l)))} cards`, ...yes.words);
   if (no.words.length) said.push(`not ${list(no.words, 'or')}`);
   const unknown = [...new Set(left.replace(/[^a-z0-9' -]/g, ' ').split(/\s+/).map((w) => w.replace(/^['-]+|['-]+$/g, '')).filter((w) => w.length > 1 && !FILLER.has(w)))];
+  const everyone = /\b(?:every|all|each)(?: single)?(?: of)?(?: the)? pokemons?\b(?! (?:cards?|types?|sets?))/.test(tidy(goal.text));
   const f = yes.f, asks = (x: Filter) => !!(x.types.length || x.gens.length || x.dex.length || x.range || x.status.length || x.regions.length || x.sets.length || x.rarities.length || x.names.length || x.finishes.length || x.from || x.to || x.promo || x.decks || x.artists.length);
   const bySet = (f.sets.length > 0 || f.artists.length > 0) && !pokemonIn(f);
+  // "every Pokémon in order", and nothing else: one of each
+  if (everyone && !asks(f) && each === 'card') each = 'pokemon';
   return { include: f, exclude: no.f, languages, each: goal.each ?? each, order: goal.order ?? order ?? (bySet ? 'date' : 'dex'), said, unknown, empty: !asks(f) && each !== 'pokemon' };
 }
 
@@ -258,12 +262,59 @@ export function find(r: Reading, goal: Partial<Goal>): Found {
 
 const idOf = (i: Item) => (i.card ? `${i.card.key} ${i.variant ?? ''}` : `#${i.dex}`);
 
+const mine = (s: Slot | null) => !!s?.missing && !!s.auto;
+
+/**
+ * Which of the goal's cards each page starts at, when the binder is kept in the
+ * goal's order: judged page by page, so that a page left out, out of turn, or a
+ * wrong card throws nothing off. Null for a page that doesn't say, and for the
+ * whole binder if its cards are in some other order.
+ */
+export function inPlace(b: Binder, items: Item[]): (number | null)[] | null {
+  const size = b.rows * b.cols, index = new Map(items.map((i, k) => [idOf(i), k]));
+  const which = (s: Slot | null): number[] => {
+    if (!s || mine(s)) return [];
+    const key = s.card ?? s.want, ids = [...(key ? [`${key} ${s.variant ?? ''}`, `${key} `] : []), ...(s.dex ? [`#${s.dex}`] : []), ...(s.card ? byKey.get(s.card)?.dex ?? [] : []).map((d) => `#${d}`)];
+    return ids.flatMap((id) => index.get(id) ?? []);
+  };
+  const whole = new Map<number, number>(); let all = 0;
+  const pages = b.pages.map((p, n) => {
+    const votes = new Map<number, number>(); let voters = 0;
+    p.slots.forEach((s, at) => {
+      const ks = new Set(which(s)); if (!ks.size) return;
+      voters++;
+      for (const k of ks) { votes.set(k - at, (votes.get(k - at) ?? 0) + 1); const w = k - at - n * size; whole.set(w, (whole.get(w) ?? 0) + 1); }
+    });
+    all += voters;
+    const [start, count] = [...votes].sort((x, y) => y[1] - x[1])[0] ?? [0, 0];
+    return { n, start, count, sure: count > 1 && count > voters / 2, votes };
+  });
+  const rest = (x: number) => ((x % size) + size) % size, best = pages.filter((p) => p.sure).sort((x, y) => y.count - x.count);
+  if (!best.length) { // one or two cards to a page: they have to agree over the whole binder
+    const [shift, count] = [...whole].sort((x, y) => y[1] - x[1])[0] ?? [0, 0];
+    if (count < 3 || count < all * 0.8) return null;
+    return pages.map((p) => (p.votes.has(shift + p.n * size) ? shift + p.n * size : null));
+  }
+  const lone = pages.filter((p) => !p.sure && p.count > 0).flatMap((p) => { const start = [...p.votes.keys()].find((v) => rest(v) === rest(best[0].start)); return start === undefined ? [] : [{ ...p, start, count: 1 }]; });
+  const out: (number | null)[] = b.pages.map(() => null); let agreed = 0;
+  for (const p of [...best, ...lone]) { agreed += p.count; if (!out.includes(p.start)) out[p.n] = p.start; }
+  if (agreed < 3 || agreed < all * 0.8) return null;
+  // a page that doesn't say comes after the one before it, if there is room
+  b.pages.forEach((p, n) => {
+    if (out[n] !== null || !p.slots.some((s) => s && !mine(s))) return;
+    const start = out[n - 1] != null ? out[n - 1]! + size : out[n + 1] != null ? out[n + 1]! - size : -size;
+    if (start > -size && start < items.length && out.every((x) => x === null || Math.abs(x - start) >= size)) out[n] = start;
+  });
+  return out;
+}
+
 /** Which of the goal's cards a binder holds, keeps a pocket for, or knows nothing of. */
-export function progress(b: Binder, items: Item[]): { have: number; absent: Item[]; stale: number } {
+export function progress(b: Binder, items: Item[], starts = inPlace(b, items)): { have: number; absent: Item[]; stale: number } {
   const own = new Set<string>(), kept = new Set<string>(), asked = new Set(items.map(idOf));
   let stale = 0;
   b.pages.forEach((p, n) => {
     let guess: ((at: number) => number | null) | undefined;
+    const start = starts?.[n] ?? null, here = (at: number) => { const i = start === null ? undefined : items[start + at]; return i && idOf(i); };
     p.slots.forEach((s, at) => {
       if (!s) return;
       if (s.card) {
@@ -271,26 +322,52 @@ export function progress(b: Binder, items: Item[]): { have: number; absent: Item
         own.add(`${s.card} `); own.add(`${s.card} ${s.variant ?? c?.variants[0].id}`);
         for (const d of c?.dex ?? []) own.add(`#${d}`);
       } else if (s.missing) {
-        const id = s.want ? `${s.want} ${s.variant ?? ''}` : `#${s.dex ?? (guess ??= dexOf(b, n))(at)}`;
+        const id = s.want ? `${s.want} ${s.variant ?? ''}` : s.dex ? `#${s.dex}` : here(at) ?? `#${(guess ??= dexOf(b, n))(at)}`;
         kept.add(id);
         if (s.auto && !asked.has(id)) stale++;
-      }
+      } else if (here(at)) kept.add(here(at)!);
     });
   });
   const absent = items.filter((i) => !own.has(idOf(i)) && !kept.has(idOf(i)));
   return { have: items.filter((i) => own.has(idOf(i))).length, absent, stale };
 }
 
+const keep = (i: Item): Slot => ({ missing: true, auto: true, ...(i.card ? { want: i.card.key } : { dex: i.dex }), ...(i.variant ? { variant: i.variant } : {}) });
+
 /**
- * Makes a binder follow its goal: placeholders the goal no longer asks for go,
- * and new ones take the empty pockets in order. Cards never move. A binder with
- * nothing but the goal's own placeholders is laid out afresh.
+ * Makes a binder follow its goal. In a binder kept in the goal's order each
+ * placeholder goes where its card belongs, with pages added for those left out.
+ * In any other, new ones take the empty pockets in order. A card never leaves
+ * its pocket. A binder with nothing but the goal's own placeholders is laid out afresh.
  */
 export function follow(b: Binder, items: Item[]): void {
   const asked = new Set(items.map(idOf));
-  const mine = (s: Slot | null) => !!s?.missing && !!s.auto;
   if (b.pages.every((p) => p.slots.every((s) => !s || mine(s)))) b.pages = [];
-  else for (const p of b.pages) p.slots = p.slots.map((s) => (mine(s) && !asked.has(s!.want ? `${s!.want} ${s!.variant ?? ''}` : `#${s!.dex}`) ? null : s));
-  const { absent } = progress(b, items);
-  plan(b, 0, 0, absent.map((i): Slot => ({ missing: true, auto: true, ...(i.card ? { want: i.card.key } : { dex: i.dex }), ...(i.variant ? { variant: i.variant } : {}) })));
+  const starts = inPlace(b, items);
+  if (starts) return layOut(b, items, starts);
+  for (const p of b.pages) p.slots = p.slots.map((s) => (mine(s) && !asked.has(s!.want ? `${s!.want} ${s!.variant ?? ''}` : `#${s!.dex}`) ? null : s));
+  plan(b, 0, 0, progress(b, items, null).absent.map(keep));
+}
+
+function layOut(b: Binder, items: Item[], starts: (number | null)[]): void {
+  const size = b.rows * b.cols;
+  for (const p of b.pages) p.slots = p.slots.map((s) => (mine(s) ? null : s));
+  const absent = new Set(progress(b, items, starts).absent), out: Page[] = [];
+  const put = (p: Page, at: number, k: number) => {
+    const i = items[k], s = p.slots[at];
+    if (s?.missing && !s.want && !s.dex) p.slots[at] = i.card ? { ...s, want: i.card.key, ...(i.variant ? { variant: i.variant } : {}) } : { ...s, dex: i.dex }; // a placeholder in the real binder
+    else if (!s && absent.delete(i)) p.slots[at] = keep(i);
+  };
+  let next = 0;
+  const upTo = (end: number) => { while (next < end) { const p = emptyPage(b); for (let at = 0; at < size && next < end; at++) put(p, at, next++); out.push(p); } };
+  const set = b.pages.map((page, n) => ({ page, start: starts[n] })), known = set.filter((x): x is { page: Page; start: number } => x.start !== null).sort((x, y) => x.start - y.start);
+  known.forEach(({ page, start }, n) => {
+    upTo(start);
+    const end = Math.min(start + size, known[n + 1]?.start ?? Infinity, items.length);
+    for (let k = Math.max(start, next); k < end; k++) put(page, k - start, k);
+    next = Math.max(next, end); out.push(page);
+  });
+  upTo(items.length);
+  b.pages = [...out, ...set.filter((x) => x.start === null && x.page.slots.some(Boolean)).map((x) => x.page)];
+  append(b, [...absent].map(keep)); // another card is in their pocket
 }
