@@ -156,7 +156,9 @@ async function selfCheck(want: Float32Array) {
 
 /** Cards recognised together. */
 const LOT = 4;
-const pipe = new MessageChannel(), breath = () => new Promise<void>((r) => { pipe.port1.onmessage = () => r(); pipe.port2.postMessage(0); });
+const pipe = new MessageChannel(), waiting: (() => void)[] = [];
+pipe.port1.onmessage = () => waiting.shift()?.();
+const breath = () => new Promise<void>((r) => { waiting.push(r); pipe.port2.postMessage(0); });
 
 let canvas: OffscreenCanvas | undefined, small: OffscreenCanvas | undefined;
 
@@ -288,7 +290,7 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
       let end = 0;
       const going = fingerprint(x!, n).then((p) => { end = performance.now(); return p; });
       going.catch(() => {}); // it is awaited below
-      if (gpu) await breath(); // lets it set off
+      await breath(); // lets it set off
       done?.();
       if (i + LOT < jobs.length) x = cutOut(jobs.slice(i + LOT, i + 2 * LOT));
       const prints = await going;
@@ -338,7 +340,7 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   answer(false);
 }
 
-self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
+async function handle(data: ToWorker) {
   try {
     if (data.type === 'init') await init(data);
     else if (data.type === 'reset') live = new Tracker();
@@ -348,4 +350,8 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   } catch (e) {
     post({ type: 'failed', message: e instanceof Error ? e.message : String(e) });
   }
-};
+}
+
+// One thing at a time: a snapshot can come in while a live picture is still being read, and they share the canvas and the models.
+let before: Promise<void> = Promise.resolve();
+self.onmessage = ({ data }: MessageEvent<ToWorker>) => { before = before.then(() => handle(data)); };

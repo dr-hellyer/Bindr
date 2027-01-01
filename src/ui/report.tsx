@@ -15,7 +15,7 @@ async function details(): Promise<string> {
   return [`Bindr: ${VERSION}${PAGE ? ', test page' : installed() ? ', installed' : ', in the browser'}`,
     more?.model && `Phone: ${more.model}, ${ua.platform} ${more.platformVersion}`,
     `Browser: ${navigator.userAgent}`, `Screen: ${innerWidth} × ${innerHeight}`,
-    `Scanner: ${s.state === 'ready' ? `${s.device === 'webgpu' ? 'graphics chip' : 'processor'}${scanner.speed && `, ${scanner.speed}`}` : s.state}`,
+    `Scanner: ${s.state === 'ready' ? `${s.device === 'webgpu' ? 'graphics chip' : 'processor'}${scanner.speed && `, ${scanner.speed}`}${scanner.stalls ? `, restarted ${scanner.stalls} times` : ''}` : s.state}`,
     `Scans: ${state.languages.join(', ')}`, `Cards: ${held(state).reduce((n, x) => n + x.count, 0)}`,
     errors.length && `Errors: ${errors.join(' | ')}`].filter(Boolean).join('\n');
 }

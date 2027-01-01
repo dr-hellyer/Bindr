@@ -13,6 +13,10 @@ class Scanner {
   status: Status = { state: 'idle' };
   /** the last photo or snapshot read, or else the last live picture: how many cards, and milliseconds */
   pace: { reads: number; close: boolean; ms: number; find: number; spent: Spent } | null = null;
+  /** seconds without a word while a picture is waiting, and how often that ended in a restart */
+  private quiet = 0;
+  private pulse = 0;
+  stalls = 0;
   private trying?: (said: string[]) => void;
   onStatus: () => void = () => {};
   private worker?: Worker;
@@ -25,6 +29,7 @@ class Scanner {
     this.set({ state: 'loading', share: 0 });
     this.worker = new Worker(new URL('./vision/worker.ts', import.meta.url), { type: 'module' });
     this.worker.onmessage = ({ data }: MessageEvent<FromWorker>) => {
+      this.quiet = 0;
       if (data.type === 'loading') {
         this.set({ state: 'loading', share: data.done / data.total });
         if (data.done >= data.total) this.watch();
@@ -60,12 +65,21 @@ class Scanner {
   stop() { this.cutting = []; clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.waiting = []; this.set({ state: 'idle' }); }
 
   retry() { this.cutting = []; clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.start(); }
+  /** It stopped answering: give up on what it was reading and start afresh. */
+  private restart() {
+    const w = this.waiting; this.waiting = []; this.quiet = 0; this.stalls++;
+    w.forEach((x) => x.fail(new Error('The scanner stopped answering.')));
+    this.retry();
+  }
   reset() { this.send({ type: 'reset' }); }
 
   /** `part` gets what has been read so far, for a photo or a held page. */
   scan(bitmap: ImageBitmap, still: boolean, hold = false, part?: (m: SeenMessage) => void): Promise<SeenMessage> {
     return new Promise((done, fail) => {
+      if (!this.waiting.length) this.quiet = 0;
       this.waiting.push({ part, done, fail });
+      // counted in ticks, which stop along with the scanner when the phone is put away
+      this.pulse ||= setInterval(() => { if (!this.waiting.length) { clearInterval(this.pulse); this.pulse = 0; } else if (!document.hidden && ++this.quiet > 20) this.restart(); }, 1000) as unknown as number;
       this.worker!.postMessage({ type: 'frame', bitmap, still, hold } satisfies ToWorker, [bitmap]);
     });
   }

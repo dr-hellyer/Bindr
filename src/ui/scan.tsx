@@ -162,7 +162,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       setView(seen);
       if (!seen.cards.length) { letGo(); setToast({ text: 'No cards found. Fill the frame with the page and try again.' }); }
       else if (top < usual * 0.4) setToast({ text: 'That one came out blurry. If cards are wrong, go back to live view and try again.' });
-    } catch { letGo(); } finally { setReading(false); }
+    } catch { letGo(); setToast({ text: 'The scanner got stuck and was restarted. Take the snapshot again.' }); } finally { setReading(false); }
   };
   const letGo = () => { stopped.current = false; setPage(null); };
   useEffect(() => {
