@@ -39,11 +39,11 @@ export function Settings({ showTour, back }: { showTour: () => void; back: () =>
           <option value="both">Small links to each</option><option value="pricecharting">PriceCharting</option><option value="ebay">eBay sold</option><option value="skwiz">SKWIZ (Australian sales)</option></select></label>
         <p class="hint">Puts a button for that site on a card's details. It opens the site with the card already searched; prices shown in Bindr still come from the price source.{PAGE && ' This test page uses prices from 29 December 2026.'}</p>
         <fieldset><legend>Languages to scan</legend>
-          <div class="langs">{LANGUAGES.filter((l) => !PAGE || PAGE_LANGUAGES.includes(l[0])).map(([id, name, , mb]) => { const on = state.languages.includes(id); return (
+          <details class="options pick-langs"><summary><span>{languagesOn()}</span></summary><div class="langs">{LANGUAGES.filter((l) => !PAGE || PAGE_LANGUAGES.includes(l[0])).map(([id, name, , mb]) => { const on = state.languages.includes(id); return (
             <label class={on ? 'on' : ''}><input type="checkbox" checked={on} disabled={on && state.languages.length === 1} onChange={() => {
               update((s) => { s.languages = on ? s.languages.filter((l) => l !== id) : LANGUAGES.map((l) => l[0]).filter((l) => l === id || s.languages.includes(l)); });
               scanner.stop();
-            }} /><span>{name}</span><small>{mb} MB</small></label>); })}</div></fieldset>
+            }} /><span>{name}</span><small>{mb} MB</small></label>); })}</div></details></fieldset>
         <p class="hint">Turn on only the ones you collect. The same card in two languages looks nearly alike, so every extra language makes mix-ups more likely.</p>
         <fieldset><legend>Pokédex layout</legend>
           <div class="looks">{([['name', 'Name only'], ['sprite', 'Name and sprite'], ['picture', 'Name and picture']] as const).map(([id, text]) => (
@@ -85,3 +85,8 @@ function SpeedTest() {
     {said ? <p class="hint" role="status">{said.map((l) => <>{l}<br /></>)}</p> : <p class="hint">Tries two versions of the scanner and keeps the faster one. Downloads about 30 MB the first time.</p>}
     {!busy && s.state === 'failed' && <p class="error" role="alert">{s.message}</p>}</>;
 }
+
+const languagesOn = () => {
+  const on = LANGUAGES.filter((l) => state.languages.includes(l[0]) && (!PAGE || PAGE_LANGUAGES.includes(l[0]))).map((l) => l[1]);
+  return on.length > 3 ? `${on.slice(0, 2).join(', ')} and ${on.length - 2} more` : on.join(', ');
+};
