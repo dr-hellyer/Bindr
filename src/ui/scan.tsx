@@ -149,7 +149,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         if (usual && top >= usual * 0.75) break;
       }
       navigator.vibrate?.(20); setPage(best!);
-      const seen = await scanner.scan(await createImageBitmap(best!), false, true);
+      const seen = await scanner.scan(await createImageBitmap(best!), false, true, (s) => { if (stopped.current) setView(s); });
       if (!stopped.current) return;
       setView(seen);
       if (!seen.cards.length) { letGo(); setToast({ text: 'No cards found. Fill the frame with the page and try again.' }); }
@@ -167,13 +167,13 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     const known = seenPhoto.current === photo; seenPhoto.current = null;
     if (known) return;
     let off = false;
-    setView(NOTHING); setFixes(new Map());
-    createImageBitmap(photo).then((b) => scanner.scan(b, true)).then((s) => {
+    setView(NOTHING); setFixes(new Map()); setReading(true);
+    createImageBitmap(photo).then((b) => scanner.scan(b, true, false, (s) => { if (!off) setView(s); })).then((s) => {
       if (off) return;
-      setView(s);
+      setView(s); setReading(false);
       if (!s.cards.length) setToast({ text: 'No cards found. Fill the frame with the page and avoid glare.' });
-    }).catch(() => {});
-    return () => { off = true; };
+    }).catch(() => { if (!off) setReading(false); });
+    return () => { off = true; setReading(false); };
   }, [mode, photo, status.state]);
 
   useEffect(() => { if (mode !== 'live') letGo(); }, [mode]);

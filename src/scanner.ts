@@ -1,6 +1,6 @@
 import { loaded, sets, cards } from './catalog';
 import { state } from './store';
-import type { FromWorker, ToWorker } from './vision/worker';
+import type { FromWorker, Spent, ToWorker } from './vision/worker';
 
 export type Status =
   | { state: 'idle' } | { state: 'loading'; share: number }
@@ -11,12 +11,12 @@ type SeenMessage = Extract<FromWorker, { type: 'seen' }>;
 /** One scanner for the life of the page: loading it is the slow part. */
 class Scanner {
   status: Status = { state: 'idle' };
-  /** milliseconds lately: finding the cards in a frame, and reading one card */ pace = { find: 0, read: 0 };
+  /** milliseconds lately: finding the cards in a frame, and reading one card */ pace = { find: 0, read: 0, /** of reading one: cutting out, recognising, looking up */ of: [0, 0, 0] as Spent };
   onStatus: () => void = () => {};
   private worker?: Worker;
   private tryGpu = true;
   private watchdog = 0;
-  private waiting: { done: (m: SeenMessage) => void; fail: (e: Error) => void }[] = [];
+  private waiting: { part?: (m: SeenMessage) => void; done: (m: SeenMessage) => void; fail: (e: Error) => void }[] = [];
 
   start() {
     if (this.worker) return;
@@ -27,7 +27,8 @@ class Scanner {
         this.set({ state: 'loading', share: data.done / data.total });
         if (data.done >= data.total) this.watch();
       } else if (data.type === 'ready') { clearTimeout(this.watchdog); this.set({ state: 'ready', device: data.device }); }
-      else if (data.type === 'seen') { this.pace = { find: data.find, read: data.reads ? (data.ms - data.find) / data.reads : this.pace.read }; this.waiting.shift()?.done(data); }
+      else if (data.type === 'seen' && data.part) this.waiting[0]?.part?.(data);
+      else if (data.type === 'seen') { const n = data.reads; this.pace = { find: data.find, ...(n ? { read: (data.ms - data.find) / n, of: data.spent.map((x) => x / n) as Spent } : { read: this.pace.read, of: this.pace.of }) }; this.waiting.shift()?.done(data); }
       else if (data.type === 'cuts') this.cutting.shift()?.(new Map(data.pictures));
       else this.fail(data.message);
     };
@@ -49,9 +50,10 @@ class Scanner {
   retry() { this.cutting = []; clearTimeout(this.watchdog); this.worker?.terminate(); this.worker = undefined; this.start(); }
   reset() { this.send({ type: 'reset' }); }
 
-  scan(bitmap: ImageBitmap, still: boolean, hold = false): Promise<SeenMessage> {
+  /** `part` gets what has been read so far, for a photo or a held page. */
+  scan(bitmap: ImageBitmap, still: boolean, hold = false, part?: (m: SeenMessage) => void): Promise<SeenMessage> {
     return new Promise((done, fail) => {
-      this.waiting.push({ done, fail });
+      this.waiting.push({ part, done, fail });
       this.worker!.postMessage({ type: 'frame', bitmap, still, hold } satisfies ToWorker, [bitmap]);
     });
   }

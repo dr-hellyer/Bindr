@@ -20,7 +20,9 @@ export type FromWorker =
   | { type: 'ready'; device: 'webgpu' | 'wasm' }
   | { type: 'failed'; message: string }
   | { type: 'cuts'; pictures: [id: number, picture: Blob][] }
-  | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number; /** of which finding the cards */ find: number; /** cards read */ reads: number };
+  /** `part`: more of this picture is still to be read, and another follows */
+  | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number; /** of which finding the cards */ find: number; /** cards read */ reads: number; /** ms spent cutting out, recognising and looking up */ spent: Spent; part?: boolean };
+export type Spent = [cut: number, think: number, look: number];
 
 const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
 const CONF = 0.25;
@@ -33,11 +35,21 @@ let gpu = false;
 let budget = 4;
 
 /** Downloads with progress, kept by the browser for the next visit. */
+/** What the phone's graphics chip can do, or nothing if it has to be the processor. Half-size numbers are much quicker on most phones. */
+async function chip(tryGpu: boolean): Promise<'half' | 'full' | null> {
+  const adapter = tryGpu ? await (navigator as any).gpu?.requestAdapter().catch(() => null) : null;
+  // a "fallback adapter" is the processor pretending to be a graphics chip
+  if (!adapter || (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter)) return null;
+  return adapter.features.has('shader-f16') ? 'half' : 'full';
+}
+
 async function fetchAll(base: string, names: string[]): Promise<ArrayBuffer[]> {
   const sizes: Record<string, number> = await (await fetch(`${base}models/sizes.json`, { cache: 'no-cache' })).json();
   const total = names.reduce((s, n) => s + sizes[n], 0);
   let done = 0;
   const cache = await Promise.resolve().then(() => caches.open('bindr-models')).catch(() => undefined);
+  // earlier versions of these files would only take up room
+  cache?.keys().then((all) => all.forEach((r) => { const n = r.url.split('/').pop()!.split('?v=')[0]; if (`${sizes[n]}` !== r.url.split('?v=')[1]) cache.delete(r); })).catch(() => {});
   return Promise.all(names.map(async (n) => {
     const url = new URL(`${base}models/${n}`, self.location.href).href, key = `${url}?v=${sizes[n]}`;
     let res = await cache?.match(key);
@@ -67,18 +79,18 @@ async function init({ base, sets, languageOf: of, packs, tryGpu }: Extract<ToWor
   ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs: new URL(glueUrl, self.location.href).href };
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';
-  const [det, mat, head, check, ...pack] = await fetchAll(base,
-    ['detector.onnx', 'matcher.onnx', 'heads.bin', 'check.bin',
+  let can = await chip(tryGpu);
+  const nets = () => (can === 'half' ? ['detector16.onnx', 'matcher16.onnx'] : ['detector.onnx', 'matcher.onnx']);
+  let [det, mat, head, check, ...pack] = await fetchAll(base,
+    [...nets(), 'heads.bin', 'check.bin',
       ...packs.flatMap((p) => [`vectors-${p.language}.bin`, `cards-${p.language}.bin`])]);
   index = new Index(packs.map((p, i) => ({ vectors: new Int8Array(pack[2 * i]), cards: new Uint16Array(pack[2 * i + 1]), from: p.from })));
   heads = new Float32Array(head);
-  const adapter = tryGpu ? await (navigator as any).gpu?.requestAdapter().catch(() => null) : null;
-  // a "fallback adapter" is the processor pretending to be a graphics chip
-  gpu = !!adapter && !(adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter);
   const open = (b: ArrayBuffer) => ort.InferenceSession.create(new Uint8Array(b), {
     executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all',
   });
   const start = async () => {
+    gpu = !!can;
     detector = await open(det); matcher = await open(mat);
     await selfCheck(new Float32Array(check)); // also compiles both, before the first frame
     if (!gpu) return;
@@ -86,8 +98,14 @@ async function init({ base, sets, languageOf: of, packs, tryGpu }: Extract<ToWor
     await fingerprint(new Float32Array(3 * EYE * EYE), 1);
     if (performance.now() - t > 400) throw new Error('This graphics chip is slower than the processor.');
   };
-  try { await start(); }
-  catch (e) { if (!gpu) throw e; gpu = false; await start(); }
+  for (;;) {
+    try { await start(); break; }
+    catch (e) {
+      if (!can) throw e;
+      const was = can; can = can === 'half' ? 'full' : null;
+      if (was === 'half') [det, mat] = await fetchAll(base, nets());
+    }
+  }
   post({ type: 'ready', device: gpu ? 'webgpu' : 'wasm' });
 }
 
@@ -105,6 +123,10 @@ async function selfCheck(want: Float32Array) {
     if (!(ab / Math.sqrt(aa * bb) > 0.99)) throw new Error('This device gave wrong answers in the scanner’s self-check.');
   }
 }
+
+/** Cards recognised together. */
+const LOT = 4;
+const pipe = new MessageChannel(), breath = () => new Promise<void>((r) => { pipe.port1.onmessage = () => r(); pipe.port2.postMessage(0); });
 
 let canvas: OffscreenCanvas | undefined, small: OffscreenCanvas | undefined;
 
@@ -199,66 +221,89 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   last = tracker;
 
   const t1 = performance.now();
+  const answer = (part: boolean) => {
+    const shown = tracker.tracks.filter((t) => t.missed <= 1);
+    const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf);
+    post({
+      type: 'seen', width: w, height: h, ms: performance.now() - t0, find: t1 - t0, reads, spent, part,
+      cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.blank ? Math.max(1, t.looks) : t.looks, matches: settled.get(t) ?? [], blank: t.blank && !t.doubt })),
+    });
+  };
+  let reads = 0;
+  const spent: Spent = [0, 0, 0];
   const due = tracker.due(close ? 60 : budget, t1, close);
   // read before, but never well: the page may have been moving
   if (hold) for (const t of tracker.tracks) if (!t.missed && !due.includes(t) && (t.matches[0]?.sim ?? 0) < 0.85) due.push(t);
   resting = !due.length;
-  let reads = 0;
+  if (close && due.length) answer(true); // every outline at once, and the names as they come
   const size = 3 * EYE * EYE;
-  const run = async (jobs: Quad[]) => {
-    const all: Float32Array[] = [];
-    for (let i = 0; i < jobs.length; i += 4) {
-      const part = jobs.slice(i, i + 4), x = new Float32Array(part.length * size);
-      part.forEach((q, k) => {
-        // fetching pixels is slow on a phone: only those of this card
-        const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
-        const l = Math.max(0, Math.floor(Math.min(...xs)) - 2), u = Math.max(0, Math.floor(Math.min(...ys)) - 2);
-        const cw = Math.max(2, Math.min(w, Math.ceil(Math.max(...xs)) + 2) - l), ch = Math.max(2, Math.min(h, Math.ceil(Math.max(...ys)) + 2) - u);
-        cropCard(g.getImageData(l, u, cw, ch).data, cw, ch, q.map(([a, b]) => [a - l, b - u]) as Quad, x, k * size);
-      });
-      reads += part.length;
-      all.push(...(await fingerprint(x, part.length)));
-    }
-    return all;
-  };
-  // a card wider than it is tall is lying on its side
-  for (const t of due) if (!t.looks) t.turn = widthOf(t.quad) > heightOf(t.quad) * 1.1 ? 1 : 0;
-  const prints = await run(due.map((t) => roll(t.quad, t.turn)));
-  const ways = prints.map(upright);
-  // a placeholder has no way up
-  const odd = due.map((_, i) => i).filter((i) => ways[i].p < 0.5 && due[i].looks < 2 && !due[i].blank);
-  if (odd.length) {
-    const got = await run(odd.map((i) => roll(due[i].quad, (due[i].turn + ways[i].turn) % 4)));
-    odd.forEach((i, k) => {
-      if (upright(got[k]).p <= ways[i].p) return;
-      const t = due[i];
-      t.turn = (t.turn + ways[i].turn) % 4; prints[i] = got[k];
-      t.view = glance(px, cw, ch, scaled(roll(t.quad, t.turn), gain));
+  const cutOut = (part: Quad[]) => {
+    const t = performance.now(), x = new Float32Array(part.length * size);
+    part.forEach((q, k) => {
+      // fetching pixels is slow on a phone: only those of this card
+      const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
+      const l = Math.max(0, Math.floor(Math.min(...xs)) - 2), u = Math.max(0, Math.floor(Math.min(...ys)) - 2);
+      const cw = Math.max(2, Math.min(w, Math.ceil(Math.max(...xs)) + 2) - l), ch = Math.max(2, Math.min(h, Math.ceil(Math.max(...ys)) + 2) - u);
+      cropCard(g.getImageData(l, u, cw, ch).data, cw, ch, q.map(([a, b]) => [a - l, b - u]) as Quad, x, k * size);
     });
-  }
-  due.forEach((t, i) => {
-    tracker.look(t, prints[i]);
+    spent[0] += performance.now() - t;
+    return x;
+  };
+  /** Fingerprints a few cards at a time. While the graphics chip is on one lot, the processor looks up the last and cuts out the next. */
+  const run = async (jobs: Quad[], each: (at: number, prints: Float32Array[]) => void) => {
+    let x = jobs.length ? cutOut(jobs.slice(0, LOT)) : undefined, done: (() => void) | undefined;
+    for (let i = 0; i < jobs.length; i += LOT) {
+      const n = Math.min(LOT, jobs.length - i), t = performance.now();
+      let end = 0;
+      const going = fingerprint(x!, n).then((p) => { end = performance.now(); return p; });
+      going.catch(() => {}); // it is awaited below
+      if (gpu) await breath(); // lets it set off
+      done?.();
+      if (i + LOT < jobs.length) x = cutOut(jobs.slice(i + LOT, i + 2 * LOT));
+      const prints = await going;
+      spent[1] += end - t; reads += n;
+      done = () => each(i, prints);
+    }
+    done?.();
+  };
+  const took = (t: Track, print: Float32Array) => {
+    const t2 = performance.now();
+    tracker.look(t, print);
     t.matches = index.search(t.sum);
     if (hold && t.looks > 1) { // one clear look can say more than all the blurry ones before it
-      const alone = index.search(prints[i]);
-      if ((alone[0]?.sim ?? 0) > (t.matches[0]?.sim ?? 0)) { t.sum.set(prints[i]); t.looks = 1; t.matches = alone; }
+      const alone = index.search(print);
+      if ((alone[0]?.sim ?? 0) > (t.matches[0]?.sim ?? 0)) { t.sum.set(print); t.looks = 1; t.matches = alone; }
     }
     // a real card this pale would still match its own picture closely
     t.blank = (t.matches[0]?.sim ?? 0) < 0.85 && paper(t);
     if (t.blank) t.matches = [];
+    spent[2] += performance.now() - t2;
+  };
+  // a card wider than it is tall is lying on its side
+  for (const t of due) if (!t.looks) t.turn = widthOf(t.quad) > heightOf(t.quad) * 1.1 ? 1 : 0;
+  const odd: { t: Track; print: Float32Array; way: ReturnType<typeof upright> }[] = [];
+  await run(due.map((t) => roll(t.quad, t.turn)), (at, prints) => {
+    prints.forEach((print, k) => {
+      const t = due[at + k], way = upright(print);
+      // a placeholder has no way up
+      if (way.p < 0.5 && t.looks < 2 && !t.blank) odd.push({ t, print, way }); else took(t, print);
+    });
+    if (close) answer(true);
   });
+  await run(odd.map(({ t, way }) => roll(t.quad, (t.turn + way.turn) % 4)), (at, prints) => prints.forEach((print, k) => {
+    const { t, print: first, way } = odd[at + k];
+    if (upright(print).p <= way.p) return took(t, first);
+    t.turn = (t.turn + way.turn) % 4;
+    t.view = glance(px, cw, ch, scaled(roll(t.quad, t.turn), gain));
+    took(t, print);
+  }));
   if (!close && due.length) {
-    const each = (performance.now() - t1) / due.length;
-    // spend about as long reading cards as finding them
-    budget = Math.max(1, Math.min(9, Math.round(Math.max(250, t1 - t0) / each)));
+    const each = (performance.now() - t1) / due.length, find = t1 - t0;
+    // about as long reading cards as finding them, and longer while some have no name yet
+    const unread = tracker.tracks.some((t) => !t.missed && !t.looks && !t.blank);
+    budget = Math.max(1, Math.min(12, Math.round((unread ? Math.max(700, 2 * find) : Math.max(250, find)) / each)));
   }
-
-  const shown = tracker.tracks.filter((t) => t.missed <= 1);
-  const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf);
-  post({
-    type: 'seen', width: w, height: h, ms: performance.now() - t0, find: t1 - t0, reads,
-    cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.blank ? Math.max(1, t.looks) : t.looks, matches: settled.get(t) ?? [], blank: t.blank && !t.doubt })),
-  });
+  answer(false);
 }
 
 self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {

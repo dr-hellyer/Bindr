@@ -19,6 +19,8 @@ sys.path.insert(0, clone)
 from cardcorpus_scanner import detector, tower  # noqa: E402
 from cardcorpus_scanner.index import Index  # noqa: E402
 
+import lean_matcher  # noqa: E402
+
 out = Path("public/models")
 out.mkdir(parents=True, exist_ok=True)
 config = json.loads((weights / "pipeline.json").read_text())
@@ -47,16 +49,20 @@ export(Detector(), "detector.onnx", torch.zeros(1, 3, 960, 736),
        {"x": {2: "h", 3: "w"}, "y": {2: "gh", 3: "gw"}})
 
 matcher = tower.load(weights / "models/matcher.safetensors", config["embedder"])
-full = export(matcher, "matcher-full.onnx", torch.zeros(2, 3, 224, 224), {"x": {0: "n"}, "y": {0: "n"}})
+# *16 is for graphics chips that do 16-bit arithmetic
+lean_matcher.write(matcher, out / "matcher.onnx")
+lean_matcher.write(matcher, out / "matcher16.onnx", half=True)
 
-# 8-bit weights, 32-bit arithmetic: a quarter of the download, and the same
-# operator runs on WebGPU and on the plain CPU fallback
-from onnxruntime.quantization.matmul_nbits_quantizer import MatMulNBitsQuantizer  # noqa: E402
+from onnxconverter_common import float16  # noqa: E402
 
-q = MatMulNBitsQuantizer(onnx.load(str(full)), bits=8, block_size=32, is_symmetric=True, accuracy_level=4)
-q.process()
-q.model.save_model_to_file(str(out / "matcher.onnx"))
-full.replace(weights / "matcher-full.onnx")
+whole = onnx.load(str(out / "detector.onnx"))
+masks = {n.name for n in whole.graph.node if n.op_type == "Cast"}
+half = float16.convert_float_to_float16(whole, keep_io_types=True)
+for n in half.graph.node:  # the converter leaves the peak mask in 32 bits
+    if n.name in masks:
+        n.attribute[0].i = onnx.TensorProto.FLOAT16
+onnx.checker.check_model(half)
+onnx.save(half, str(out / "detector16.onnx"))
 
 heads = load_file(str(weights / "models/heads.safetensors"))
 np.concatenate([heads["orient_hidden"].numpy().ravel(), heads["orient_probe"].numpy().ravel()]) \

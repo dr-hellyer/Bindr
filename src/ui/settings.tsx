@@ -66,7 +66,7 @@ export function Settings({ showTour, back }: { showTour: () => void; back: () =>
         <p class="hint">Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company. Card pictures belong to The Pokémon Company.</p>
         <details class="options"><summary><span>Credits and version</span></summary>
           <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Pokémon sprites, artwork and types from <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokéAPI</a>.{PAGE && ' Sample binder photos by CardCorpus, CC BY 4.0.'}</p>
-          {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace.find > 0 && `: ${Math.round(scanner.pace.find)} ms to find the cards, ${Math.round(scanner.pace.read)} ms to read each one`}.</p>}
+          {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace.find > 0 && `: ${Math.round(scanner.pace.find)} ms to find the cards, ${Math.round(scanner.pace.read)} ms to read each one (${scanner.pace.of.map(Math.round).join(' + ')})`}.</p>}
           <p class="hint">Version {VERSION}.</p></details>
       </div>
       {reporting && <Report close={() => setReporting(false)} />}
