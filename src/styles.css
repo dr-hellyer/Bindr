@@ -127,7 +127,10 @@ input::placeholder { color: var(--soft); }
 .pocket { min-width: 0; align-self: start; }
 .pocket.held .art { outline: 2px solid var(--teal); }
 .hole { display: grid; place-items: center; background: none; border: 1.5px dashed var(--line); color: var(--soft); font-size: 24px; }
-.under { display: grid; padding-top: 4px; min-height: 26px; align-content: start; }
+/* on the card, in its lower corner, and smaller on the small cards of a big page */
+.pockets > .pocket { position: relative; container-type: inline-size; }
+.under { position: absolute; left: 4px; bottom: 4px; max-width: calc(100% - 8px); display: grid; pointer-events: none; }
+.under .price { padding: 2px 5px 3px; font-size: clamp(11.5px, 15cqw, 16px); box-shadow: 0 1px 4px rgba(20,35,79,.45); }
 .under small { font: 500 12.5px/1.15 "Barlow Condensed", sans-serif; color: var(--teal); }
 
 .sheet { width: 100%; max-width: 720px; max-height: 88dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: var(--sleeve); color: var(--ink); overflow: auto; overscroll-behavior: contain; }
@@ -196,7 +199,7 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .text-btn.danger { color: var(--danger); margin-left: 16px; }
 .need { color: var(--soft); }
 .to-find { font: 500 15px "Barlow Condensed", sans-serif; }
-.need .price { display: block; padding: 0; background: none; font-size: 14px; color: var(--soft); }
+.need .price { display: block; background: rgba(20,35,79,.85); color: #fff; }
 .either { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 9px; background: var(--ground); }
 .either button { min-height: 40px; border-radius: 7px; text-align: center; color: var(--soft); font-weight: 600; }
 .either button.on { background: var(--pocket); color: var(--ink); }
