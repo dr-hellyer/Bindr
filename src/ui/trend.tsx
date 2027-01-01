@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { byKey, type Card } from '../catalog';
-import { convert, money, NATIVE, slotPrice, total, trendOf, trendOfAll, type Trend } from '../prices';
+import { convert, money, NATIVE, origin, ownPrice, priceOf, slotPrice, total, trendOf, trendOfAll, type Trend } from '../prices';
 import { PAGE } from '../site';
 import { state, type Slot } from '../store';
 import { Arrow, Chart } from './value';
@@ -24,6 +24,7 @@ export function PriceTrend({ card, variant }: { card: Card; variant: string }) {
   return (
     <section class="trend" aria-label="Price history">
       <Periods points={trend.points} say={(n) => money(convert(n, NATIVE[trend.source]))} />
+      {ownPrice(card, variant) && <p class="hint">The graph shows the market’s price, not yours.</p>}
       {trend.source !== state.source && <p class="hint">From {trend.source === 'cardmarket' ? 'Cardmarket' : 'TCGplayer'}.</p>}
     </section>
   );
@@ -62,12 +63,15 @@ export function HeldValue({ slots, where }: { slots: Slot[]; where: 'binder' | '
 
 function HeldTrend({ slots, where }: { slots: Slot[]; where: string }) {
   const [points, setPoints] = useState<{ day: string; value: number }[] | null | 'failed'>(null), [done, setDone] = useState(0), [again, setAgain] = useState(0);
-  const count = new Map<string, number>(); let fixed = 0;
+  const count = new Map<string, number>(); let fixed = 0, mine = 0;
   for (const s of slots) {
     const card = byKey.get(s.card ?? '');
-    if (card) { const k = `${card.key} ${s.variant ?? card.variants[0].id}`; count.set(k, (count.get(k) ?? 0) + 1); } else if (s.manual) { const p = slotPrice(s, () => undefined); if (p?.currency === state.currency) fixed += p.amount; }
+    const v = s.variant ?? card?.variants[0].id ?? '';
+    if (card && ownPrice(card, v)) { const p = priceOf(card, v); mine++; if (p?.currency === state.currency) fixed += p.amount; }
+    else if (card) { const k = `${card.key} ${s.variant ?? card.variants[0].id}`; count.set(k, (count.get(k) ?? 0) + 1); } else if (s.manual) { const p = slotPrice(s, () => undefined); if (p?.currency === state.currency) fixed += p.amount; }
   }
   const copies = [...count].map(([k, n]) => { const at = k.lastIndexOf(' '); return { card: byKey.get(k.slice(0, at))!, variant: k.slice(at + 1), count: n }; });
+  const from = origin(copies.map((c) => c.card));
   const sorts = new Set(copies.map((c) => c.card)).size;
   useEffect(() => {
     if (PAGE) return;
@@ -82,7 +86,7 @@ function HeldTrend({ slots, where }: { slots: Slot[]; where: string }) {
   return (
     <section class="trend" aria-label="Price history">
       <Periods points={points} say={(n) => money({ amount: n, currency: state.currency })} />
-      <p class="hint">What the cards in this {where} now were worth on each day.</p>
+      <p class="hint">What the cards in this {where} now were worth on each day{from && `: ${from}`}.{mine > 0 && ` ${mine === 1 ? 'One has a price you set, which counts' : `${mine.toLocaleString()} have a price you set, which counts`} the same on every day.`}</p>
     </section>
   );
 }

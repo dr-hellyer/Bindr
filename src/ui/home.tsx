@@ -1,6 +1,6 @@
 import { useMemo } from 'preact/hooks';
 import { byKey, loaded, sets, species } from '../catalog';
-import { slotPrice, total } from '../prices';
+import { origin, slotPrice, total } from '../prices';
 import { held, state, type Binder, type Stack } from '../store';
 import { BackupReminder } from './backup';
 import { Shelf } from './binders';
@@ -14,6 +14,7 @@ import { Value } from './value';
 export function Home({ openPage, openSet, go }: { openPage: OpenPage; openSet: (id: string) => void; go: (tab: 'scan' | 'binders' | 'pokedex' | 'settings') => void }) {
   const all = held(state), n = all.reduce((m, x) => m + x.count, 0);
   const sum = total(all.flatMap(({ slot, count }) => Array(count).fill(slotPrice(slot, (k) => byKey.get(k)))));
+  const from = origin(all.map(({ slot }) => byKey.get(slot.card ?? '')));
   const dex = useMemo(() => new Set(held(state).flatMap(({ slot }) => byKey.get(slot.card ?? '')?.dex ?? [])), [state, loaded]);
   // two just found and one still to find, so the picture says what the number means
   const faces = useMemo(() => { const have = [...dex].slice(-2), next = species.find((s) => !dex.has(s.dex)); return [...have, ...(next ? [next.dex] : [])]; }, [dex]);
@@ -27,7 +28,7 @@ export function Home({ openPage, openSet, go }: { openPage: OpenPage; openSet: (
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2" /><path d="M10.3 3h3.4l.5 2.5 1.7.9 2.4-.9 1.7 3-1.9 1.7v1.6l1.9 1.7-1.7 3-2.4-.9-1.7.9-.5 2.5h-3.4l-.5-2.5-1.7-.9-2.4.9-1.7-3 1.9-1.7v-1.6L4 8.5l1.7-3 2.4.9 1.7-.9z" /></svg></button></header>
       <LookUp openPage={openPage} every>
         <BackupReminder />
-        {n > 0 ? <Value><b>{sum.text}</b> across {n.toLocaleString()} card{n === 1 ? '' : 's'}{sum.missing > 0 && `, ${sum.missing.toLocaleString()} without a price`}</Value>
+        {n > 0 ? <Value><b>{sum.text}</b> across {n.toLocaleString()} card{n === 1 ? '' : 's'}{sum.missing > 0 && `, ${sum.missing.toLocaleString()} without a price`}{from && <small class="from">{from}</small>}</Value>
           : <div class="empty"><p>No cards yet. Hold your phone over a binder page and Bindr names and prices everything on it.</p><button class="btn big" onClick={() => go('scan')}>Start scanning</button></div>}
         <button class="tile dex-tile" onClick={() => go('pokedex')}>
           <span class="about"><b>Pokédex</b><small><strong>{dex.size}</strong> of {species.length.toLocaleString()}</small></span>

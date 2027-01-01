@@ -68,3 +68,10 @@ it('adds up daily prices, filling the days without one', () => {
   expect(addUp([{ days: ['2026-01-01', '2026-01-02', '2026-01-03'], prices: [1, null, 3], times: 2 }, { days: ['2026-01-02', '2026-01-03'], prices: [null, 10], times: 1 }, { days: ['2026-01-03'], prices: [null], times: 1 }], 5))
     .toEqual([{ day: '2026-01-01', value: 17 }, { day: '2026-01-02', value: 17 }, { day: '2026-01-03', value: 21 }]);
 });
+
+it('keeps a price set by hand, for one card in one finish, and refuses a broken one', () => {
+  const own = { 'english/base-set/4 holo': { amount: 1.6, currency: 'AUD', day: '2027-01-01' } };
+  expect(parseState(JSON.stringify({ version: 1, binders: [], own })).own).toEqual(own);
+  expect(parseState(JSON.stringify({ version: 1, binders: [] })).own).toEqual({});
+  expect(() => parseState(JSON.stringify({ version: 1, binders: [], own: { x: { amount: '1' } } }))).toThrow();
+});

@@ -1,7 +1,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { byKey, languageTag, picture, pictures, sets, species, type Card } from '../catalog';
-import { money, slotPrice } from '../prices';
+import { money, slotPrice, ownPrice } from '../prices';
 import { usePhoto } from '../photos';
 import { shops, shopsFor, sold, type Shop } from '../shops';
 import { file } from '../site';
@@ -78,7 +78,8 @@ function FullScreen({ card, photo, close }: { card: Card; photo?: string; close:
 
 export function PriceTag({ slot }: { slot: Slot | null }) {
   const p = slotPrice(slot, (k) => byKey.get(k));
-  return <span class={`price${p ? '' : ' none'}`}>{p ? money(p) : p === undefined ? '…' : 'No price'}</span>;
+  const card = byKey.get(slot?.card ?? ''), own = !!card && !!ownPrice(card, slot!.variant ?? card.variants[0].id);
+  return <span class={`price${p ? '' : ' none'}${own ? ' own' : ''}`} title={own ? 'Your price' : undefined}>{p ? money(p) : p === undefined ? '…' : 'No price'}</span>;
 }
 
 export const setName = (c: Card) => (c.language === 'english' ? '' : `${languageTag(c.language)} · `) + sets[c.set].name;

@@ -1,7 +1,7 @@
 import type { ComponentChildren, ComponentProps } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { byKey, cards, nameOf, LANGUAGES, languageTag, sets, type Card } from '../catalog';
-import { money, priceOf, slotPrice, total } from '../prices';
+import { money, origin, ownPrice, priceOf, slotPrice, total } from '../prices';
 import { inOrder, spotFor } from '../order';
 import { keepPhotos } from '../photos';
 import { file, PAGE } from '../site';
@@ -218,6 +218,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const items = view.cards.map((c) => ({ c, slot: slotFor(c), card: cardFor(c) }));
   const known = items.filter((i) => i.slot && !i.slot.missing), blanks = items.filter((i) => i.slot?.missing).length;
   const sum = total(known.map((i) => slotPrice(i.slot, (k) => byKey.get(k))));
+  const from = origin(known.map((i) => i.card));
   const grid = useMemo(() => inferGrid(view.cards.map((c) => c.quad)), [view]);
   // pockets counted page by page: an open spread is two pages side by side
   const pocketNo = (cell: number) => {
@@ -461,7 +462,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       <div class="scan-top">
         <button class="round" aria-label="Stop scanning" onClick={() => { setMode('off'); setView(NOTHING); }}>✕</button>
         {single ? <div class="sum"><b>Single card</b><small>{added?.id === single.c.id ? 'Show the next one' : single.card ? 'Add it below' : 'Hold it steady'}</small></div> : <div class="sum" aria-live="off"><b>{known.length || blanks ? sum.text : 'Looking…'}</b>
-          <small>{view.cards.length ? `${known.length} of ${view.cards.length - blanks} cards${hunted ? ` · ${hunted} wanted` : ''}${blanks ? ` · ${blanks} to find` : ''}${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Show a page, or one card up close'}</small></div>}
+          <small>{view.cards.length ? `${known.length} of ${view.cards.length - blanks} cards${hunted ? ` · ${hunted} wanted` : ''}${blanks ? ` · ${blanks} to find` : ''}${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Show a page, or one card up close'}</small>{known.length > 0 && from && <small>{from}</small>}</div>}
         {page && <span class="held">Snapshot</span>}
         {torch !== null && !page && <button class={`round${torch ? ' on' : ''}`} aria-label="Light" aria-pressed={torch} onClick={() => {
           const track = (video.current?.srcObject as MediaStream)?.getVideoTracks()[0];
@@ -534,7 +535,7 @@ function SingleCard({ c, card, slot, hunted, target, added, again, finish, choos
     <section class="scan-foot one" aria-label="Single card">
       {!slot ? <div class="one-top"><b>{c.looks ? 'Not recognised' : 'Reading…'}</b></div> : <>
         <div class="one-top"><div><b>{card?.name ?? slot.manual!.name}</b>{hunted && <em>Wanted</em>}
-          <small>{card ? `${setName(card)} · ${card.number}${card.rarity ? ` · ${card.rarity}` : ''}` : slot.manual!.set}</small></div><PriceTag slot={slot} /></div>
+          <small>{card ? `${setName(card)} · ${card.number}${card.rarity ? ` · ${card.rarity}` : ''}` : slot.manual!.set}</small></div><div class="one-price"><PriceTag slot={slot} />{card && !ownPrice(card, slot.variant!) && <small>{origin([card], true)}</small>}</div></div>
         {near && !added && <div class="one-where"><button onClick={() => openPage((near.binder ?? near.stack).id, near.page, near.at)}><b>You have {n > 1 ? n : 'it'}</b> {(near.binder ?? near.stack).name}, {whereIn(near)}</button>
           {have.length > 1 && <button class="text-btn" onClick={all}>See all</button>}</div>}
         {card && card.variants.length > 1 && <div class="one-finish" role="radiogroup" aria-label="Finish">{card.variants.map((v) =>
@@ -614,7 +615,7 @@ function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Ca
   g.fillText(clip(g, card?.name ?? slot.manual!.name, room), -w / 2 + pad, top + 14.5 * s);
   g.fillStyle = '#c3d0f5'; g.font = `500 ${11.5 * s}px "Barlow Condensed", sans-serif`;
   g.fillText(clip(g, card ? card.language === 'english' ? `${card.number} ${setName(card)}` : `${languageTag(card.language)} ${card.number} ${sets[card.set].name}` : slot.manual!.number, room), -w / 2 + pad, top + 27.5 * s);
-  g.fillStyle = p ? '#ffcb1f' : '#c3d0f5'; g.font = `600 ${16 * s}px "Barlow Condensed", sans-serif`;
+  g.fillStyle = p ? card && ownPrice(card, slot.variant!) ? '#fff' : '#ffcb1f' : '#c3d0f5'; g.font = `600 ${16 * s}px "Barlow Condensed", sans-serif`;
   const price = p ? money(p) : p === undefined ? '…' : 'No price';
   g.fillText(price, -w / 2 + pad, top + 44 * s);
   const used = g.measureText(price).width + 6 * s;

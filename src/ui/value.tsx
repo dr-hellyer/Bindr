@@ -28,7 +28,7 @@ export function Value({ children }: { /** the total and what it covers */ childr
           <div class="either three" role="radiogroup" aria-label="Period">{PERIODS.map(([text], i) => <button role="radio" aria-checked={i === period} class={i === period ? 'on' : ''} onClick={() => setPeriod(i)}>{text}</button>)}</div>
           <p class="change"><b>{what(o.change)}</b> {when}{mixed && ', binders and stacks together'}</p>
           <Chart key={period} days={o.some.map((d) => ({ day: d.day, value: d.value[source], more: `${d.cards.toLocaleString()} card${d.cards === 1 ? '' : 's'}` }))} say={say} />
-          <dl class="why"><dt>Prices going up or down</dt><dd>{signed(o.prices, say)}</dd><dt>Cards added or removed</dt><dd>{signed(o.added, say)}</dd></dl></>}
+          <dl class="why"><dt>Prices going up or down</dt><dd>{signed(o.prices, say)}</dd><dt>Cards added or removed{Object.keys(state.own).length > 0 && ', and prices you set'}</dt><dd>{signed(o.added, say)}</dd></dl></>}
         <Paid />
       </div>}
     </details>

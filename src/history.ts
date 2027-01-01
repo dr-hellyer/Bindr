@@ -2,7 +2,7 @@
 // phone, and in backups. Each source is kept in its own currency, so that
 // neither a change of currency in Settings nor exchange rates look like a gain.
 import { byKey } from './catalog';
-import { changed, convert, NATIVE, rawPrices } from './prices';
+import { changed, convert, NATIVE, ownPrice, rawPrices } from './prices';
 import { held, state, type Slot } from './store';
 
 type Two = [tcgplayer: number, cardmarket: number];
@@ -48,12 +48,13 @@ export let history = read();
 export function restore(h: unknown): void { if (usable(h)) keep(h); }
 function keep(h: History) { history = h; try { localStorage.setItem(KEY, JSON.stringify(h)); } catch { /* storage full or blocked: kept until the page closes */ } }
 
-const copyOf = (s: Slot) => (s.card ? `${s.card} ${s.variant ?? ''}` : `? ${JSON.stringify([s.manual?.name, s.manual?.number, s.manual?.price, s.manual?.currency])}`);
+// a price set by hand makes it another entry: setting one is no rise or fall of the market
+const copyOf = (s: Slot, own: boolean) => (s.card ? `${s.card} ${s.variant ?? ''}${own ? ' own' : ''}` : `? ${JSON.stringify([s.manual?.name, s.manual?.number, s.manual?.price, s.manual?.currency])}`);
 /** Writes today in, once every price is there: half a list would look like a crash. */
 export function track(): void {
   const now: History['last'] = {}; let all = true;
   for (const { slot, count } of held(state)) {
-    const card = slot.card ? byKey.get(slot.card) : undefined, k = copyOf(slot);
+    const card = slot.card ? byKey.get(slot.card) : undefined, k = copyOf(slot, !!card && !!ownPrice(card, slot.variant ?? card.variants[0].id));
     if (now[k]) { now[k].n += count; continue; }
     let p: Prices | undefined = [null, null];
     if (card) p = rawPrices(card, slot.variant ?? card.variants[0].id);

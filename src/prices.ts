@@ -1,7 +1,7 @@
 // Prices come from CardCorpus's daily feed of TCGplayer and Cardmarket.
 import { file, PAGE } from './site';
 import { sets, type Card } from './catalog';
-import { state, type Slot, type Source } from './store';
+import { state, update, type OwnPrice, type Slot, type Source } from './store';
 
 type SetPrices = Record<string, Record<string, Partial<Record<Source, { price: number }>>>>;
 const HOST = 'https://prices.cardcorpus.com';
@@ -126,8 +126,26 @@ export interface Price { amount: number; currency: string }
 /** TCGplayer sells English and Japanese cards only: the rest are priced by Cardmarket, whichever is chosen. */
 export const sourceOf = (card: Card): Source => (card.language === 'english' || card.language === 'japanese' ? state.source : 'cardmarket');
 
-/** null: no price for that copy. undefined: still on its way. */
+/** The price set by hand for this card in this finish. */
+export const ownPrice = (card: Card, variant: string): OwnPrice | undefined => state.own[`${card.key} ${variant}`];
+export const setOwnPrice = (card: Card, variant: string, amount: number | null) => update((s) => {
+  const k = `${card.key} ${variant}`;
+  if (amount === null) delete s.own[k]; else s.own[k] = { amount, currency: s.currency, day: new Date().toLocaleDateString('en-CA') };
+});
+
+/** Whose prices these are, where that is not plain from the currency: "US prices in AUD". */
+export function origin(cards: (Card | null | undefined)[], one = false): string {
+  const from = new Set(cards.flatMap((c) => (c ? [sourceOf(c)] : [])));
+  if (!from.size || [...from].every((s) => NATIVE[s] === state.currency)) return '';
+  return `${[from.has('tcgplayer') && 'US', from.has('cardmarket') && 'European'].filter(Boolean).join(' and ')} price${one ? '' : 's'} in ${state.currency}`;
+}
+
+/** What one is worth here: the price set by hand, or else the market's. null: none for that copy. undefined: still on its way. */
 export function priceOf(card: Card, variant: string): Price | null | undefined {
+  const market = marketPrice(card, variant), own = ownPrice(card, variant);
+  return own ? convert(own.amount, own.currency) : market;
+}
+export function marketPrice(card: Card, variant: string): Price | null | undefined {
   const set = sets[card.set].id;
   need(set);
   const prices = got.get(set);
@@ -148,6 +166,8 @@ export function rawPrices(card: Card, variant: string): [tcgplayer: number | nul
   need(set);
   const prices = got.get(set);
   if (!prices || !rates) return undefined;
+  const own = ownPrice(card, variant);
+  if (own) { const [t, c] = [NATIVE.tcgplayer, NATIVE.cardmarket].map((to) => convert(own.amount, own.currency, to)); return [t.currency === NATIVE.tcgplayer ? t.amount : null, c.currency === NATIVE.cardmarket ? c.amount : null]; }
   const p = prices[card.key.slice(set.length + 1)]?.[variant];
   const europe = p?.cardmarket?.price ?? null;
   if (card.language === 'english' || card.language === 'japanese') return [p?.tcgplayer?.price ?? null, europe];

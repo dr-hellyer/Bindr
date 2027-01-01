@@ -2,9 +2,10 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { byKey, languageName, nameOf, sets, type Card } from '../catalog';
 import { places } from '../places';
-import { sourceOf } from '../prices';
+import { NATIVE, ownPrice, sourceOf } from '../prices';
 import { state, type Slot } from '../store';
 import { BigPicture, CardImage, CheckPrice, FindCard, Finishes, PriceLinks, PriceTag, setName } from './bits';
+import { OwnPriceBox } from './own';
 import { PriceTrend } from './trend';
 import { showArtist } from './artists';
 import { Places, type OpenPage } from './places';
@@ -53,8 +54,9 @@ export function CardPage({ title, sub, card, slot, photo, change, need, start = 
         {tab === 'prices' && (card ? <>
           <PriceTrend card={card} variant={variant} />
           <CheckPrice card={card} variant={variant} />
+          <OwnPriceBox card={card} variant={variant} />
           <ul class="copies">{card.variants.map((v) => <li class={own.has(v.id) ? 'mine' : ''}><span>{v.label}{own.has(v.id) && <small>You have it</small>}</span><PriceTag slot={{ card: card.key, variant: v.id }} /></li>)}</ul>
-          <p class="hint">{sourceOf(card) === 'tcgplayer' ? 'TCGplayer market price' : 'Cardmarket trend'}, in {state.currency}.</p>
+          <p class="hint">{sourceOf(card) === 'tcgplayer' ? 'TCGplayer market price, from US sales' : 'Cardmarket trend, from European sales'}{NATIVE[sourceOf(card)] === state.currency ? '' : `, converted to ${state.currency}`}.{card.variants.some((v) => ownPrice(card, v.id)) && ' A white tag is a price you set.'}</p>
           <PriceLinks card={card} variant={variant} />
           {need && <FindCard card={card} variant={change ? variant : need} />}</> : <dl class="solo"><dt>Price</dt><dd><PriceTag slot={slot} /></dd></dl>)}
         {tab === 'info' && <dl class="solo">{info.filter(([, v]) => v).map(([k, v]) => <><dt>{k}</dt><dd>{v}</dd></>)}</dl>}
