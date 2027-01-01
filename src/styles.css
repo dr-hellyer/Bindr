@@ -127,7 +127,7 @@ input::placeholder { color: var(--soft); }
 .pocket { min-width: 0; align-self: start; }
 .pocket.held .art { outline: 2px solid var(--teal); }
 .hole { display: grid; place-items: center; background: none; border: 1.5px dashed var(--line); color: var(--soft); font-size: 24px; }
-.under { display: grid; padding-top: 4px; min-height: 40px; align-content: start; }
+.under { display: grid; padding-top: 4px; min-height: 26px; align-content: start; }
 .under small { font: 500 12.5px/1.15 "Barlow Condensed", sans-serif; color: var(--teal); }
 
 .sheet { width: 100%; max-width: 720px; max-height: 88dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 16px 16px 0 0; background: var(--sleeve); color: var(--ink); overflow: auto; overscroll-behavior: contain; }
@@ -194,7 +194,7 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .choices .btn { height: auto; padding-block: 10px; }
 .resize { margin: 18px 0; }
 .text-btn.danger { color: var(--danger); margin-left: 16px; }
-.need { font: 600 14px/1.15 "Barlow Condensed", sans-serif; color: var(--soft); }
+.need { color: var(--soft); }
 .to-find { font: 500 15px "Barlow Condensed", sans-serif; }
 .need .price { display: block; padding: 0; background: none; font-size: 14px; color: var(--soft); }
 .either { display: grid; grid-template-columns: 1fr 1fr; padding: 3px; border-radius: 9px; background: var(--ground); }
@@ -206,7 +206,6 @@ legend { font-weight: 500; padding: 0; margin-bottom: 8px; }
 .btn.to { flex-direction: column; align-items: flex-start; text-align: left; }
 .btn.to small { font-weight: 400; color: var(--soft); }
 .btn.gap { margin-bottom: 10px; }
-.need small { display: block; color: var(--soft); }
 .kept .art { background: none; outline: 1.5px dashed var(--soft); outline-offset: -1px; }
 .goal { width: 100%; display: grid; gap: 7px; padding: 12px 14px; margin: 4px 0 6px; border-radius: 10px; background: var(--sleeve); }
 .goal .bar { margin: 0; height: 5px; }

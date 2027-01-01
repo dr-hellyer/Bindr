@@ -6,7 +6,7 @@ import { addBinder, emptyPage, held, pile, plan, resized, state, update, type Bi
 import { SIZES } from '../vision/grid';
 import { GoalBox } from './goal';
 import { Swipe } from './swipe';
-import { CardImage, PriceTag, setName, Sheet } from './bits';
+import { CardImage, PriceTag, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
 import { ChooseCover, CoverArt } from './cover';
 import { NoteBox } from './note';
@@ -308,9 +308,10 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
         : <div class="sleeve"><div class="pockets" style={{ gridTemplateColumns: `repeat(${binder.cols}, 1fr)` }}>
           {binder.pages[n].slots.map((s, i) => { const c = s?.card ? byKey.get(s.card) : undefined, want = s?.want ? byKey.get(s.want) : undefined; const v = c?.variants.find((x) => x.id === s!.variant); return (
             <button class={`pocket${n === page && i === spot ? ' here' : ''}${moving?.page === n && moving.at === i ? ' held' : ''}${s?.missing ? ' kept' : ''}`} onClick={() => tap(i)}
-              aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s?.missing ? `Still to find${want || nameOf(dex(i)) ? `: ${want?.name ?? nameOf(dex(i))}` : ''}` : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
+              aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s?.missing ? `Still to find${want || nameOf(dex(i)) ? `: ${want?.name ?? nameOf(dex(i))}${want && s.variant ? `, ${want.variants.find((x) => x.id === s.variant)?.label}` : ''}` : ''}` : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
               {s ? <CardImage card={c ?? want} photo={s.photo} name={s.manual?.name ?? (s.missing ? nameOf(dex(i)) : undefined)} dex={c || want ? undefined : s.missing ? dex(i) : null} dim={s.missing} /> : <span class="art hole">+</span>}
-              {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : s.missing ? <span class="need">Need {want?.name ?? nameOf(dex(i)) ?? 'this card'}{want && <><small>{setName(want)}{s.variant && `, ${want.variants.find((x) => x.id === s.variant)?.label}`}</small><PriceTag slot={{ card: want.key, variant: s.variant }} /></>}</span> : <small>Tap to choose</small>}{v && v.label !== 'Normal' && <small>{v.label}</small>}</span>}
+              {/* the picture says which card it is: its finish and set are a tap away */}
+              {s && <span class="under">{c || s.manual ? <PriceTag slot={s} /> : want ? <span class="need"><PriceTag slot={{ card: want.key, variant: s.variant }} /></span> : !s.missing && <small>Tap to choose</small>}</span>}
             </button>); })}
         </div></div>; }} />
       <button class="btn quiet wide" onClick={() => setPlanning(true)}>Add placeholders</button>
