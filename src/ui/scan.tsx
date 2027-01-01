@@ -1,4 +1,5 @@
 import type { ComponentChildren, ComponentProps } from 'preact';
+import { InstallCard } from './install';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { byKey, cards, nameOf, LANGUAGES, languageTag, sets, type Card } from '../catalog';
 import { money, origin, ownPrice, priceOf, slotPrice, total } from '../prices';
@@ -426,6 +427,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         {samples.length > 0 && <details class="options samples"><summary><span>Already scanned pages</span></summary><div>{samples.map((s) => (
           <button key={s.name} onClick={() => openSample(s)}><img src={file(s.photo)} alt="" loading="lazy" /><span>{s.name}</span></button>))}</div></details>}
         <p class="hint">The first scan downloads the card scanner, about {40 + LANGUAGES.filter((l) => state.languages.includes(l[0])).reduce((s, l) => s + l[3], 0)} MB. After that it is stored on your phone. Choose the languages it knows in Settings.</p>
+        {!state.binders.length && !state.stacks.length && <InstallCard />}
       </div>
     </main>
   );

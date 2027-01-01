@@ -52,11 +52,13 @@ export const isNew = state === blank;
 export const adopt = (s: State) => update((d) => Object.assign(d, s));
 const listeners = new Set<() => void>();
 
+/** Storage is full or blocked: the last change is only on the screen. */
+export let unsaved = false;
 export function update(change: (draft: State) => void): void {
   const draft = structuredClone(state);
   change(draft);
   state = draft;
-  try { localStorage.setItem(KEY, JSON.stringify(state)); } catch { /* storage blocked: kept until the page closes */ }
+  try { localStorage.setItem(KEY, JSON.stringify(state)); unsaved = false; } catch { unsaved = true; /* kept until the page closes */ }
   // without this the browser may clear a collection when the phone is short on space
   navigator.storage?.persist?.()?.catch(() => {});
   listeners.forEach((f) => f());

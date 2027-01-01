@@ -569,3 +569,8 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .switch input { appearance: none; flex: none; width: 52px; height: 30px; margin: 0; border-radius: 15px; background: #aab6d3; position: relative; transition: background .15s; cursor: pointer; }
 .switch input::before { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; } .switch input:checked { background: var(--accent); } .switch input:checked::before { transform: translateX(22px); }
 .stack .thumb { position: relative; }
+.install { margin: 16px 0; background: var(--pocket); box-shadow: none; } .install .btn.quiet { background: #fff; } .steps { margin: 0; padding-left: 22px; display: grid; gap: 6px; }
+.about-phone { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: 13.5px/1.5 ui-monospace, monospace; } .form > a.btn { text-align: center; }
+.home .install { margin: 16px 0; } .intro .install { margin: 8px 0 0; text-align: left; }
+.sheet .form textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--sleeve); color: var(--ink); font: inherit; font-weight: 400; resize: vertical; }
+.about-phone { padding: 2px 14px 14px; } .form .options > .hint { padding: 0 14px 12px; } .form > a.btn { text-decoration: none; }

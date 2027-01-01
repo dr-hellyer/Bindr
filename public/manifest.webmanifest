@@ -1,1 +1,10 @@
-{ "name": "Bindr", "short_name": "Bindr", "start_url": "./", "display": "standalone", "background_color": "#ffffff", "theme_color": "#d8232f", "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }] }
+{
+  "id": "./", "name": "Bindr", "short_name": "Bindr", "description": "Point your phone at a binder page and see every card and its price.",
+  "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#d8232f", "theme_color": "#d8232f",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-mask.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

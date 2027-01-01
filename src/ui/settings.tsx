@@ -6,13 +6,15 @@ import { openBackup, saveBackup } from '../backup';
 import { ask } from './ask';
 import { lastBackup, SAVED } from './backup';
 import { DexImage } from './bits';
+import { InstallHelp, Safe } from './install';
+import { Report, VERSION } from './report';
 import { state, update, type Source, type Holds } from '../store';
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 const what = (h: Holds) => count(h.binders.length, 'binder') + (h.stacks.length ? ` and ${count(h.stacks.length, 'stack')}` : '');
 
 export function Settings({ showTour, back }: { showTour: () => void; back: () => void }) {
-  const [note, setNote] = useState('');
+  const [note, setNote] = useState(''), [reporting, setReporting] = useState(false);
   const save = async () => { const r = await saveBackup(); setNote(r === 'saved' ? SAVED : r === 'failed' ? 'The backup was not saved.' : ''); };
   const load = async (file?: File) => {
     if (!file) return;
@@ -53,12 +55,21 @@ export function Settings({ showTour, back }: { showTour: () => void; back: () =>
         <div class="row"><button class="btn" onClick={save}>Save backup</button>
           <label class="btn quiet file">Restore backup<input type="file" accept="application/json,.json" onChange={(e) => { load(e.currentTarget.files?.[0]); e.currentTarget.value = ''; }} /></label></div>
         {note && <p role="status">{note}</p>}
+        <Safe />
+        <InstallHelp />
         <h2>Help</h2>
         <button class="btn quiet" onClick={showTour}>Show tutorial</button>
+        <button class="btn quiet" onClick={() => setReporting(true)}>Report a problem</button>
         <h2>About</h2>
-        {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace.find > 0 && `: ${Math.round(scanner.pace.find)} ms to find the cards, ${Math.round(scanner.pace.read)} ms to read each one`}.</p>}
-        <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Pokémon sprites, artwork and types from <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokéAPI</a>; the images belong to The Pokémon Company. {PAGE && 'Sample binder photos by CardCorpus, CC BY 4.0. '}Scanning happens on your phone; photos are never uploaded. Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company.</p>
+        <p>Bindr is a free, unofficial fan project for sorting Pokémon cards. There are no accounts and no ads.</p>
+        <p><b>Your collection stays on this phone.</b> Scanning happens here too, and your photos are never uploaded. Bindr only goes online to fetch card details, pictures and prices.</p>
+        <p class="hint">Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company. Card pictures belong to The Pokémon Company.</p>
+        <details class="options"><summary><span>Credits and version</span></summary>
+          <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Pokémon sprites, artwork and types from <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokéAPI</a>.{PAGE && ' Sample binder photos by CardCorpus, CC BY 4.0.'}</p>
+          {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace.find > 0 && `: ${Math.round(scanner.pace.find)} ms to find the cards, ${Math.round(scanner.pace.read)} ms to read each one`}.</p>}
+          <p class="hint">Version {VERSION}.</p></details>
       </div>
+      {reporting && <Report close={() => setReporting(false)} />}
     </main>
   );
 }

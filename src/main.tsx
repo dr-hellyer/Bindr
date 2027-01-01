@@ -8,7 +8,10 @@ import '@fontsource/fredoka/latin-500.css';
 import '@fontsource/fredoka/latin-600.css';
 import './styles.css';
 import { PAGE } from './site';
+import { watchPhone } from './phone';
 import { App } from './ui/app';
+
+watchPhone(); // first, as the browser offers to install only once
 
 const start = () => render(<App />, document.getElementById('app')!);
 
