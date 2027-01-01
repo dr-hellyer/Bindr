@@ -32,6 +32,7 @@ export function Settings({ showTour, back }: { showTour: () => void; back: () =>
         <p class="hint">TCGplayer has no prices for Chinese or European cards, so those always come from Cardmarket.</p>
         <label>Currency<select value={state.currency} onChange={(e) => { const v = e.currentTarget.value; update((s) => { s.currency = v; }); }}>
           {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY'].map((c) => <option>{c}</option>)}</select></label>
+        <label class="switch"><span>Prices on binder pages</span><input type="checkbox" role="switch" checked={state.tags} onChange={(e) => { const on = e.currentTarget.checked; update((s) => { s.tags = on; }); }} /></label>
         <label>Check prices on<select value={state.check} onChange={(e) => { const v = e.currentTarget.value as typeof state.check; update((s) => { s.check = v; }); }}>
           <option value="both">Small links to each</option><option value="pricecharting">PriceCharting</option><option value="ebay">eBay sold</option><option value="skwiz">SKWIZ (Australian sales)</option></select></label>
         <p class="hint">Puts a button for that site on a card's details. It opens the site with the card already searched; prices shown in Bindr still come from the price source.{PAGE && ' This test page uses prices from 29 December 2026.'}</p>

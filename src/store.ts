@@ -22,10 +22,10 @@ export interface OwnPrice { amount: number; currency: string; /** YYYY-MM-DD */ 
 export interface State { version: 1; binders: Binder[]; stacks: Stack[]; /** by card and finish: "english/base-set/4 holo" */ own: Record<string, OwnPrice>; /** the binder or stack last added to */ target: string | null; /** binders and stacks opened last, newest first */ recent: string[]; /** which of the two the Binders tab shows */ shelf: 'binders' | 'stacks'; source: Source; currency: string; /** what the scanner looks for */ languages: string[];
   /** has been offered Simplified Chinese, which was not on by itself at first */ chinese?: true;
   /** how the Pokédex shows each Pokémon */ dexLook: 'name' | 'sprite' | 'picture'; dexView: 'list' | 'grid';
-  /** or sets, or artists, in place of Pokémon */ dexBy: 'pokemon' | 'sets' | 'artists'; /** what makes a set complete */ setEach: 'card' | 'finish'; /** the site with a button of its own on card details */ check: 'both' | 'pricecharting' | 'ebay' | 'skwiz' }
+  /** or sets, or artists, in place of Pokémon */ dexBy: 'pokemon' | 'sets' | 'artists'; /** what makes a set complete */ setEach: 'card' | 'finish'; /** the site with a button of its own on card details */ check: 'both' | 'pricecharting' | 'ebay' | 'skwiz'; /** on the cards of a binder page */ tags: boolean }
 
 const KEY = 'bindr';
-const blank: State = { version: 1, binders: [], stacks: [], own: {}, target: null, recent: [], shelf: 'binders', source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese', 'zh-hans'], chinese: true, dexLook: 'sprite', dexView: 'list', dexBy: 'pokemon', setEach: 'card', check: 'both' };
+const blank: State = { version: 1, binders: [], stacks: [], own: {}, target: null, recent: [], shelf: 'binders', source: 'tcgplayer', currency: 'USD', languages: ['english', 'japanese', 'zh-hans'], chinese: true, dexLook: 'sprite', dexView: 'list', dexBy: 'pokemon', setEach: 'card', check: 'both', tags: true };
 
 export function parseState(text: string): State {
   const s = JSON.parse(text);

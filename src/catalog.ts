@@ -1,6 +1,6 @@
 import { PAGE } from './site';
 
-export interface Variant { id: string; label: string }
+export interface Variant { id: string; label: string; /** where it shines: on the picture, or on the card around it */ foil?: 'holo' | 'reverse' }
 export interface Card {
   i: number; key: string; set: number; name: string; number: string;
   rarity: string | null; picture: string; dex: number[]; variants: Variant[];
@@ -39,6 +39,10 @@ export let loaded: { language: string; from: number }[] = [];
 const FINISH: Record<string, string> = { non_holo: 'Normal', holo: 'Holo', reverse_holo: 'Reverse holo' };
 const words = (s: string) => { const t = s.replace(/[_-]/g, ' '); return t[0].toUpperCase() + t.slice(1); };
 
+/** Ball and energy patterns, and Japan's mirror foils, are on the card around the picture, as on a reverse holo. */
+export const foilOf = (finish: string): Variant['foil'] =>
+  !finish || /^(non_holo|glossy|lenticular)$/.test(finish) ? undefined : /reverse|mirror|_ball$|energy_symbol/.test(finish) ? 'reverse' : 'holo';
+
 export function variantLabel(id: string, name: string, finish: string): string {
   const f = finish ? FINISH[finish] ?? words(finish) : '';
   let label = name && name !== 'Standard' ? name : f || 'Normal';
@@ -69,7 +73,7 @@ export async function loadCatalog(languages: string[]): Promise<void> {
     const language = languages[n], firstSet = sets.length;
     loaded.push({ language, from: cards.length });
     for (const [id, name, date, count] of d.sets) sets.push({ language, id, name, date, count });
-    const copies: Variant[] = d.variants.map(([id, name, finish]: string[]) => ({ id, label: variantLabel(id, name, finish) }));
+    const copies: Variant[] = d.variants.map(([id, name, finish]: string[]) => ({ id, label: variantLabel(id, name, finish), foil: foilOf(finish) }));
     d.cards.forEach(([s, id, name, number, rarity, picture, dex, vs, printed]: any[], n: number) => {
       const set = firstSet + s;
       const card: Card = {

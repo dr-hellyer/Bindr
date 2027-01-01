@@ -5,6 +5,7 @@ import { loadCatalog } from './catalog';
 import { addUp } from './prices';
 import { amount } from './ui/note';
 import { copies, lookUp, places, whereIn } from './places';
+import { foilOf } from './catalog';
 import { parseState, pile, rescanned, type Binder, type Holds, type Slot, type Stack } from './store';
 
 beforeAll(async () => {
@@ -74,4 +75,10 @@ it('keeps a price set by hand, for one card in one finish, and refuses a broken 
   expect(parseState(JSON.stringify({ version: 1, binders: [], own })).own).toEqual(own);
   expect(parseState(JSON.stringify({ version: 1, binders: [] })).own).toEqual({});
   expect(() => parseState(JSON.stringify({ version: 1, binders: [], own: { x: { amount: '1' } } }))).toThrow();
+});
+
+it('knows which finishes shine, and where', () => {
+  expect(['', 'non_holo', 'glossy'].map(foilOf)).toEqual([undefined, undefined, undefined]);
+  expect(['holo', 'cosmos_holo', 'cracked_ice_holo'].map(foilOf)).toEqual(['holo', 'holo', 'holo']);
+  expect(['reverse_holo', 'poke_ball', 'energy_symbol', 'mirror_holo', 'vertical_line_reverse_holo'].map(foilOf)).toEqual(Array(5).fill('reverse'));
 });
