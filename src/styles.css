@@ -568,3 +568,4 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .form .switch { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 48px; }
 .switch input { appearance: none; flex: none; width: 52px; height: 30px; margin: 0; border-radius: 15px; background: #aab6d3; position: relative; transition: background .15s; cursor: pointer; }
 .switch input::before { content: ""; position: absolute; left: 3px; top: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .15s; } .switch input:checked { background: var(--accent); } .switch input:checked::before { transform: translateX(22px); }
+.stack .thumb { position: relative; }

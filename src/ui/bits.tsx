@@ -51,6 +51,12 @@ export function CardImage({ card, dim, photo, name, dex = card?.dex[0] }: { card
   );
 }
 
+/** The shine over the picture of a card that is foil in this finish. */
+export function Foil({ card, variant }: { card?: Card; variant?: string }) {
+  const foil = card?.variants.find((v) => v.id === variant)?.foil;
+  return foil ? <span class={`foil ${foil}`} aria-hidden="true" /> : null;
+}
+
 /** A card's picture that fills the screen when tapped. Tap again to close it. */
 export function BigPicture({ card, photo }: { card: Card; photo?: string }) {
   const [open, setOpen] = useState(false);

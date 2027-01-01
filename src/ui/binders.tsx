@@ -6,7 +6,7 @@ import { addBinder, emptyPage, held, pile, plan, resized, state, update, type Bi
 import { SIZES } from '../vision/grid';
 import { GoalBox } from './goal';
 import { Swipe } from './swipe';
-import { CardImage, PriceTag, Sheet } from './bits';
+import { CardImage, Foil, PriceTag, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
 import { ChooseCover, CoverArt } from './cover';
 import { NoteBox } from './note';
@@ -310,7 +310,7 @@ function BinderView({ binder, page, spot, go, back, openPage }: { openPage: Open
             <button class={`pocket${n === page && i === spot ? ' here' : ''}${moving?.page === n && moving.at === i ? ' held' : ''}${s?.missing ? ' kept' : ''}`} onClick={() => tap(i)}
               aria-label={c ? `${c.name}, ${v?.label}` : s?.manual ? s.manual.name : s?.missing ? `Still to find${want || nameOf(dex(i)) ? `: ${want?.name ?? nameOf(dex(i))}${want && s.variant ? `, ${want.variants.find((x) => x.id === s.variant)?.label}` : ''}` : ''}` : s ? 'Not recognised' : `Empty pocket ${i + 1}`}>
               {s ? <CardImage card={c ?? want} photo={s.photo} name={s.manual?.name ?? (s.missing ? nameOf(dex(i)) : undefined)} dex={c || want ? undefined : s.missing ? dex(i) : null} dim={s.missing} /> : <span class="art hole">+</span>}
-              {v?.foil && <span class={`foil ${v.foil}`} aria-hidden="true" />}
+              <Foil card={c} variant={s?.variant} />
               {/* the picture says which card it is: its finish and set are a tap away */}
               {s && <span class="under">{c || s.manual ? state.tags && <PriceTag slot={s} /> : want ? state.tags && <span class="need"><PriceTag slot={{ card: want.key, variant: s.variant }} /></span> : !s.missing && <small>Tap to choose</small>}</span>}
             </button>); })}

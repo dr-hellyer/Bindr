@@ -4,7 +4,7 @@ import { slotPrice, total } from '../prices';
 import { addStack, pile, state, update, type Slot, type Stack, same } from '../store';
 import { ask } from './ask';
 import { AddTo } from './binders';
-import { CardImage, PriceTag, setName, Sheet } from './bits';
+import { CardImage, Foil, PriceTag, setName, Sheet } from './bits';
 import { CardPage, stepIn } from './card';
 import { NoteBox } from './note';
 import { HeldValue } from './trend';
@@ -107,7 +107,7 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
       {words.length > 0 && !list.length && <p class="count">No card in this stack matches.</p>}
       <ul class="stack">{list.slice(0, show).map(({ slot, count, at }) => { const c = byKey.get(slot.card ?? ''), v = c && c.variants.length > 1 && c.variants.find((x) => x.id === slot.variant); return (
         <li key={`${slot.card ?? slot.manual?.name} ${slot.variant} ${JSON.stringify(slot.note)}`} class={at === spot ? 'here' : ''}>
-          <button class="who" onClick={() => setOpen(slot)}><span class="thumb"><CardImage card={c} name={slot.manual?.name} /></span>
+          <button class="who" onClick={() => setOpen(slot)}><span class="thumb"><CardImage card={c} name={slot.manual?.name} /><Foil card={c} variant={slot.variant} /></span>
             <span><b>{nameOfSlot(slot)}</b><small>{c ? `${setName(c)} · ${c.number}` : slot.manual?.set}{v && ` · ${v.label}`}{slot.note?.condition && ` · ${slot.note.condition}`}</small><PriceTag slot={slot} /></span></button>
           <Counter slot={slot} count={count} /></li>); })}</ul>
       {list.length > show && <button class="btn quiet wide" onClick={() => setShow(show + 100)}>Show more</button>}
