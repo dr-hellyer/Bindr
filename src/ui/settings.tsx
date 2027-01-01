@@ -1,4 +1,4 @@
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { LANGUAGES } from '../catalog';
 import { scanner } from '../scanner';
 import { PAGE, PAGE_LANGUAGES } from '../site';
@@ -66,10 +66,22 @@ export function Settings({ showTour, back }: { showTour: () => void; back: () =>
         <p class="hint">Bindr is not affiliated with or endorsed by Nintendo, Creatures, GAME FREAK or The Pokémon Company. Card pictures belong to The Pokémon Company.</p>
         <details class="options"><summary><span>Credits and version</span></summary>
           <p class="hint">Card data, prices and recognition models from <a href="https://cardcorpus.com" target="_blank" rel="noreferrer">CardCorpus</a>. Card data is CC BY 4.0. Built with DINOv3. Pokémon sprites, artwork and types from <a href="https://pokeapi.co" target="_blank" rel="noreferrer">PokéAPI</a>.{PAGE && ' Sample binder photos by CardCorpus, CC BY 4.0.'}</p>
-          {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.pace.find > 0 && `: ${Math.round(scanner.pace.find)} ms to find the cards, ${Math.round(scanner.pace.read)} ms to read each one (${scanner.pace.of.map(Math.round).join(' + ')})`}.</p>}
+          {scanner.status.state === 'ready' && <p class="hint">Scanner running on this phone's {scanner.status.device === 'webgpu' ? 'graphics chip' : 'processor (slower)'}{scanner.speed && `. ${scanner.speed[0].toUpperCase()}${scanner.speed.slice(1)}`}.</p>}
+          <SpeedTest />
           <p class="hint">Version {VERSION}.</p></details>
       </div>
       {reporting && <Report close={() => setReporting(false)} />}
     </main>
   );
+}
+
+/** Which of the two models is quicker differs from phone to phone: try both, and keep to the better. */
+function SpeedTest() {
+  const [said, setSaid] = useState<string[] | null>(null), [busy, setBusy] = useState(false), [, bump] = useState(0);
+  useEffect(() => { const before = scanner.onStatus; scanner.onStatus = () => { before(); bump((n) => n + 1); }; return () => { scanner.onStatus = before; }; }, []);
+  const s = scanner.status;
+  useEffect(() => { if (busy && !said && s.state === 'ready') scanner.trial().then((l) => { setSaid(l); setBusy(false); }); if (s.state === 'failed') setBusy(false); }, [busy, s.state]);
+  return <><button class="btn quiet" disabled={busy} onClick={() => { setSaid(null); setBusy(true); scanner.start(); }}>{busy ? 'Testing, up to a minute…' : 'Test scanner speed'}</button>
+    {said ? <p class="hint" role="status">{said.map((l) => <>{l}<br /></>)}</p> : <p class="hint">Tries two versions of the scanner and keeps the faster one. Downloads about 30 MB the first time.</p>}
+    {!busy && s.state === 'failed' && <p class="error" role="alert">{s.message}</p>}</>;
 }

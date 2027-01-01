@@ -18,6 +18,7 @@
  "check.bin": 36608,
  "detector.onnx": 5518652,
  "detector16.onnx": 2791313,
+ "ghost.bin": 2052,
  "heads.bin": 529424,
  "matcher.onnx": 25873314,
  "matcher16.onnx": 23669595,

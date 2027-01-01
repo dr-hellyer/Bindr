@@ -574,3 +574,11 @@ select { appearance: none; padding-right: 34px; background-image: url("data:imag
 .home .install { margin: 16px 0; } .intro .install { margin: 8px 0 0; text-align: left; }
 .sheet .form textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--sleeve); color: var(--ink); font: inherit; font-weight: 400; resize: vertical; }
 .about-phone { padding: 2px 14px 14px; } .form .options > .hint { padding: 0 14px 12px; } .form > a.btn { text-decoration: none; }
+
+/* multi add */
+.many-sum { display: flex; align-items: baseline; gap: 10px; }
+.many-sum span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.many-sum b { color: var(--teal); font-size: 20px; animation: counted .45s ease-out; }
+@keyframes counted { from { transform: scale(1.5); } }
+.many-on { justify-self: center; display: block; margin: 8px auto 0; pointer-events: auto; }
+.stack-add { flex-wrap: wrap; } .stack-add .btn { flex: 1 1 auto; white-space: nowrap; padding-inline: 14px; }

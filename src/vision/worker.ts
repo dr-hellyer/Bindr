@@ -10,7 +10,9 @@ import { DIM, Tracker, type Match, type Track } from './tracker';
 
 export interface Seen { id: number; quad: Quad; looks: number; matches: Match[]; /** a printed stand-in, not a card */ blank?: boolean }
 export type ToWorker =
-  | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean }
+  | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean; /** the quicker one on this phone, if it was tried */ prefer?: Kind }
+  /** times both kinds of model */
+  | { type: 'trial' }
   /** `hold`: the live view stopped at this frame, so read it as closely as a photo, without losing what is known */
   | { type: 'frame'; bitmap: ImageBitmap; still: boolean; hold?: boolean }
   | { type: 'cut'; /** one card's id, or all */ only?: number }
@@ -21,28 +23,32 @@ export type FromWorker =
   | { type: 'failed'; message: string }
   | { type: 'cuts'; pictures: [id: number, picture: Blob][] }
   /** `part`: more of this picture is still to be read, and another follows */
-  | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number; /** of which finding the cards */ find: number; /** cards read */ reads: number; /** ms spent cutting out, recognising and looking up */ spent: Spent; part?: boolean };
-export type Spent = [cut: number, think: number, look: number];
+  | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number; /** of which finding the cards */ find: number; /** cards read */ reads: number; spent: Spent; /** a photo or a held page */ close?: boolean; part?: boolean }
+  | { type: 'trial'; lines: string[]; best: Kind };
+/** ms spent getting the picture, cutting out cards, recognising them and looking them up. The last two overlap. */
+export interface Spent { get: number; cut: number; think: number; look: number }
+/** Which numbers the graphics chip works with: 16 bits or 32. */
+export type Kind = 'half' | 'full';
 
 const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
 const CONF = 0.25;
 
 let detector: ort.InferenceSession, matcher: ort.InferenceSession;
-let index: Index, setOf: Uint16Array, languageOf: Uint8Array, heads: Float32Array;
+let index: Index, setOf: Uint16Array, languageOf: Uint8Array, heads: Float32Array, ghost: Float32Array;
 let live = new Tracker();
 let gpu = false;
 /** How many cards to fingerprint per live frame; follows the phone's speed. */
 let budget = 4;
 
-/** Downloads with progress, kept by the browser for the next visit. */
 /** What the phone's graphics chip can do, or nothing if it has to be the processor. Half-size numbers are much quicker on most phones. */
-async function chip(tryGpu: boolean): Promise<'half' | 'full' | null> {
+async function chip(tryGpu: boolean): Promise<Kind | null> {
   const adapter = tryGpu ? await (navigator as any).gpu?.requestAdapter().catch(() => null) : null;
   // a "fallback adapter" is the processor pretending to be a graphics chip
   if (!adapter || (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter)) return null;
   return adapter.features.has('shader-f16') ? 'half' : 'full';
 }
 
+/** Downloads with progress, kept by the browser for the next visit. */
 async function fetchAll(base: string, names: string[]): Promise<ArrayBuffer[]> {
   const sizes: Record<string, number> = await (await fetch(`${base}models/sizes.json`, { cache: 'no-cache' })).json();
   const total = names.reduce((s, n) => s + sizes[n], 0);
@@ -73,19 +79,21 @@ async function fetchAll(base: string, names: string[]): Promise<ArrayBuffer[]> {
   }));
 }
 
-async function init({ base, sets, languageOf: of, packs, tryGpu }: Extract<ToWorker, { type: 'init' }>) {
+async function init({ base, sets, languageOf: of, packs, tryGpu, prefer }: Extract<ToWorker, { type: 'init' }>) {
   setOf = sets; languageOf = of;
   // the glue has to be its own file: extra threads start by loading it again
   ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs: new URL(glueUrl, self.location.href).href };
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
   ort.env.logLevel = 'error';
+  home = base;
   let can = await chip(tryGpu);
-  const nets = () => (can === 'half' ? ['detector16.onnx', 'matcher16.onnx'] : ['detector.onnx', 'matcher.onnx']);
-  let [det, mat, head, check, ...pack] = await fetchAll(base,
-    [...nets(), 'heads.bin', 'check.bin',
+  if (can && prefer === 'full') can = 'full';
+  const nets = () => NETS[can ?? 'full'];
+  let [det, mat, head, check, paperWeights, ...pack] = await fetchAll(base,
+    [...nets(), 'heads.bin', 'check.bin', 'ghost.bin',
       ...packs.flatMap((p) => [`vectors-${p.language}.bin`, `cards-${p.language}.bin`])]);
   index = new Index(packs.map((p, i) => ({ vectors: new Int8Array(pack[2 * i]), cards: new Uint16Array(pack[2 * i + 1]), from: p.from })));
-  heads = new Float32Array(head);
+  heads = new Float32Array(head); ghost = new Float32Array(paperWeights);
   const open = (b: ArrayBuffer) => ort.InferenceSession.create(new Uint8Array(b), {
     executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all',
   });
@@ -109,6 +117,28 @@ async function init({ base, sets, languageOf: of, packs, tryGpu }: Extract<ToWor
   post({ type: 'ready', device: gpu ? 'webgpu' : 'wasm' });
 }
 
+const NETS: Record<Kind, string[]> = { half: ['detector16.onnx', 'matcher16.onnx'], full: ['detector.onnx', 'matcher.onnx'] };
+let home = '';
+
+/** How long both kinds of model take here. Which is quicker differs from chip to chip, and can't be told from its name. */
+async function trial() {
+  const can = gpu ? await chip(true) : null, lines: string[] = [], total = {} as Record<Kind, number>;
+  for (const kind of (can === 'half' ? ['half', 'full'] : ['full']) as Kind[]) {
+    const open = (b: ArrayBuffer) => ort.InferenceSession.create(new Uint8Array(b), { executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' });
+    const [d, m] = await fetchAll(home, NETS[kind]), find = await open(d), read = await open(m);
+    const time = async (s: ort.InferenceSession, dims: number[]) => {
+      const x = new Float32Array(dims.reduce((a, b) => a * b)).fill(0.5), all: number[] = [];
+      for (let i = 0; i < 5; i++) { const t = performance.now(); const r = await s.run({ x: new ort.Tensor('float32', x, dims) }); await r[s.outputNames[0]].getData(); if (i) all.push(performance.now() - t); }
+      return Math.round(all.sort((a, b) => a - b)[1]);
+    };
+    const a = await time(find, [1, 3, 800, 608]), b = await time(find, [1, 3, 1280, 960]), c = await time(read, [1, 3, EYE, EYE]), e = await time(read, [LOT, 3, EYE, EYE]);
+    await find.release(); await read.release();
+    total[kind] = b + 6 * e; // a page of 24
+    lines.push(`${kind === 'half' ? '16' : '32'} bit: find ${a} and ${b} ms, read one ${c} ms, read four ${e} ms`);
+  }
+  post({ type: 'trial', lines, best: total.half < total.full ? 'half' : 'full' });
+}
+
 /** Some graphics drivers compute wrong answers without an error. Compare with known ones (build-models.py). */
 async function selfCheck(want: Float32Array) {
   const wave = (n: number, scale: number, add: number) => Float32Array.from({ length: n }, (_, i) => Math.sin(i * 0.37) * scale + add);
@@ -130,8 +160,8 @@ const pipe = new MessageChannel(), breath = () => new Promise<void>((r) => { pip
 
 let canvas: OffscreenCanvas | undefined, small: OffscreenCanvas | undefined;
 
-async function detect(bitmap: ImageBitmap, side: number) {
-  const { width: w, height: h } = bitmap;
+async function detect(from: OffscreenCanvas, side: number) {
+  const { width: w, height: h } = from;
   const gain = side / Math.max(w, h);
   const nw = Math.round(w * gain), nh = Math.round(h * gain);
   const cw = Math.ceil(nw / 32) * 32, ch = Math.ceil(nh / 32) * 32;
@@ -139,7 +169,7 @@ async function detect(bitmap: ImageBitmap, side: number) {
   const g = small.getContext('2d', { willReadFrequently: true })!;
   g.fillStyle = 'rgb(114,114,114)';
   g.fillRect(0, 0, cw, ch);
-  g.drawImage(bitmap, 0, 0, nw, nh);
+  g.drawImage(from, 0, 0, nw, nh);
   const px = g.getImageData(0, 0, cw, ch).data, n = cw * ch, x = new Float32Array(3 * n);
   for (let i = 0, o = 0; i < n; i++, o += 4) {
     x[i] = px[o] / 255; x[i + n] = px[o + 1] / 255; x[i + 2 * n] = px[o + 2] / 255;
@@ -180,6 +210,9 @@ function upright(v: Float32Array): { p: number; turn: number } {
   return { p: e[0] / (e[0] + e[1] + e[2] + e[3]), turn: logits.indexOf(top) };
 }
 
+/** Over 0 for a printed placeholder, whatever the light (ghosts.py). */
+const ghostly = (v: Float32Array) => { let s = ghost[DIM]; for (let i = 0; i < DIM; i++) s += ghost[i] * v[i]; return s; };
+
 let last: Tracker | undefined;
 /** Pictures of the cards in the last frame, to keep with a saved page. */
 async function cut(only?: number) {
@@ -206,18 +239,20 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   const tracker = still ? new Tracker() : live;
   // following a page already read needs less detail than reading one
   const close = still || hold, calm = !close && tracker.tracks.length > 0 && tracker.tracks.length <= 12 && resting;
-  const { boxes, px, cw, ch, gain } = await detect(bitmap, close ? 1280 : calm ? 640 : gpu ? 800 : 736);
+  // fetched from the graphics chip once, and made smaller here
+  if (!canvas || canvas.width !== w || canvas.height !== h) canvas = new OffscreenCanvas(w, h);
+  const g = canvas.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(bitmap, 0, 0);
+  bitmap.close();
+  g.getImageData(0, 0, 1, 1);
+  const spent: Spent = { get: performance.now() - t0, cut: 0, think: 0, look: 0 };
+  const { boxes, px, cw, ch, gain } = await detect(canvas, close ? 1280 : calm ? 640 : gpu ? 800 : 736);
   tracker.update(boxes);
   const paper = (t: Track) => isPaper(px, cw, ch, scaled(t.quad, gain), t.blank);
   for (const t of tracker.tracks) if (!t.missed) {
     tracker.paper(t, paper(t));
     t.view = glance(px, cw, ch, scaled(roll(t.quad, t.turn), gain));
   }
-
-  if (!canvas || canvas.width !== w || canvas.height !== h) canvas = new OffscreenCanvas(w, h);
-  const g = canvas.getContext('2d', { willReadFrequently: true })!;
-  g.drawImage(bitmap, 0, 0);
-  bitmap.close();
   last = tracker;
 
   const t1 = performance.now();
@@ -225,28 +260,24 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
     const shown = tracker.tracks.filter((t) => t.missed <= 1);
     const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf);
     post({
-      type: 'seen', width: w, height: h, ms: performance.now() - t0, find: t1 - t0, reads, spent, part,
+      type: 'seen', width: w, height: h, ms: performance.now() - t0, find: t1 - t0, reads, spent, close, part,
       cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.blank ? Math.max(1, t.looks) : t.looks, matches: settled.get(t) ?? [], blank: t.blank && !t.doubt })),
     });
   };
   let reads = 0;
-  const spent: Spent = [0, 0, 0];
   const due = tracker.due(close ? 60 : budget, t1, close);
   // read before, but never well: the page may have been moving
-  if (hold) for (const t of tracker.tracks) if (!t.missed && !due.includes(t) && (t.matches[0]?.sim ?? 0) < 0.85) due.push(t);
+  if (hold) for (const t of tracker.tracks) if (!t.missed && !t.blank && !due.includes(t) && (t.matches[0]?.sim ?? 0) < 0.85) due.push(t);
   resting = !due.length;
   if (close && due.length) answer(true); // every outline at once, and the names as they come
   const size = 3 * EYE * EYE;
+  // All of the picture, once, before the graphics chip is given work: asking for a piece while it is busy means waiting for it.
+  const pixels = due.length ? g.getImageData(0, 0, w, h).data : undefined;
+  spent.get += performance.now() - t1;
   const cutOut = (part: Quad[]) => {
     const t = performance.now(), x = new Float32Array(part.length * size);
-    part.forEach((q, k) => {
-      // fetching pixels is slow on a phone: only those of this card
-      const xs = q.map((p) => p[0]), ys = q.map((p) => p[1]);
-      const l = Math.max(0, Math.floor(Math.min(...xs)) - 2), u = Math.max(0, Math.floor(Math.min(...ys)) - 2);
-      const cw = Math.max(2, Math.min(w, Math.ceil(Math.max(...xs)) + 2) - l), ch = Math.max(2, Math.min(h, Math.ceil(Math.max(...ys)) + 2) - u);
-      cropCard(g.getImageData(l, u, cw, ch).data, cw, ch, q.map(([a, b]) => [a - l, b - u]) as Quad, x, k * size);
-    });
-    spent[0] += performance.now() - t;
+    part.forEach((q, k) => cropCard(pixels!, w, h, q, x, k * size));
+    spent.cut += performance.now() - t;
     return x;
   };
   /** Fingerprints a few cards at a time. While the graphics chip is on one lot, the processor looks up the last and cuts out the next. */
@@ -261,7 +292,7 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
       done?.();
       if (i + LOT < jobs.length) x = cutOut(jobs.slice(i + LOT, i + 2 * LOT));
       const prints = await going;
-      spent[1] += end - t; reads += n;
+      spent.think += end - t; reads += n;
       done = () => each(i, prints);
     }
     done?.();
@@ -275,9 +306,11 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
       if ((alone[0]?.sim ?? 0) > (t.matches[0]?.sim ?? 0)) { t.sum.set(print); t.looks = 1; t.matches = alone; }
     }
     // a real card this pale would still match its own picture closely
-    t.blank = (t.matches[0]?.sim ?? 0) < 0.85 && paper(t);
+    const poor = (t.matches[0]?.sim ?? 0) < 0.85;
+    t.ghost = poor && ghostly(print) > 1;
+    t.blank = t.ghost || (poor && paper(t));
     if (t.blank) t.matches = [];
-    spent[2] += performance.now() - t2;
+    spent.look += performance.now() - t2;
   };
   // a card wider than it is tall is lying on its side
   for (const t of due) if (!t.looks) t.turn = widthOf(t.quad) > heightOf(t.quad) * 1.1 ? 1 : 0;
@@ -299,9 +332,8 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   }));
   if (!close && due.length) {
     const each = (performance.now() - t1) / due.length, find = t1 - t0;
-    // about as long reading cards as finding them, and longer while some have no name yet
-    const unread = tracker.tracks.some((t) => !t.missed && !t.looks && !t.blank);
-    budget = Math.max(1, Math.min(12, Math.round((unread ? Math.max(700, 2 * find) : Math.max(250, find)) / each)));
+    // about as long reading cards as finding them
+    budget = Math.max(1, Math.min(9, Math.round(Math.max(250, find) / each)));
   }
   answer(false);
 }
@@ -310,6 +342,7 @@ self.onmessage = async ({ data }: MessageEvent<ToWorker>) => {
   try {
     if (data.type === 'init') await init(data);
     else if (data.type === 'reset') live = new Tracker();
+    else if (data.type === 'trial') await trial();
     else if (data.type === 'cut') await cut(data.only);
     else await frame(data.bitmap, data.still, data.hold);
   } catch (e) {

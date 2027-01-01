@@ -12,6 +12,7 @@ export interface Track {
   /** the page turned since this was last looked at: don't show it until it is checked */ doubt: boolean;
   matches: Match[];
   /** a printed stand-in for a card still to find */ blank: boolean;
+  /** reading it said so, which holds in any light */ ghost: boolean;
   /** thumbnails (see glance): now, and when last read */ view?: Float32Array; read?: Float32Array;
 }
 
@@ -61,7 +62,7 @@ export class Tracker {
   }
 
   private fresh(quad: Quad): Track {
-    return { id: this.next++, quad, missed: 0, sum: new Float32Array(DIM), looks: 0, lastLook: -1, turn: 0, doubt: false, matches: [], blank: false };
+    return { id: this.next++, quad, missed: 0, sum: new Float32Array(DIM), looks: 0, lastLook: -1, turn: 0, doubt: false, matches: [], blank: false, ghost: false };
   }
 
   /** Whether each card is a placeholder can be seen without reading it. */
@@ -70,7 +71,7 @@ export class Tracker {
       if (!t.blank && t.looks) t.id = this.next++;
       if (!t.blank) this.forget(t);
       t.blank = true; t.doubt = false;
-    } else if (!is && t.blank) { this.forget(t); t.blank = false; }
+    } else if (!is && t.blank && !(t.ghost && !t.doubt && !changed(t, 0.6))) { this.forget(t); t.blank = t.ghost = false; }
   }
   private forget(t: Track) { t.sum.fill(0); t.looks = 0; t.matches = []; t.read = undefined; }
 

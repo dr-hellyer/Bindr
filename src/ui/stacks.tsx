@@ -10,6 +10,7 @@ import { NoteBox } from './note';
 import { HeldValue } from './trend';
 import { Picker } from './picker';
 import type { OpenPage } from './places';
+import { scanMany } from './scan';
 
 const plural = (n: number, one: string) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 export const size = (x: Stack) => x.items.reduce((n, i) => n + i.count, 0);
@@ -30,11 +31,11 @@ export function NewStack({ close, done }: { close: () => void; done: (id: string
 }
 
 /** Which stack a card should go to. */
-export function PickStack({ name, close, done }: { name: string; close: () => void; done: (id: string) => void }) {
+export function PickStack({ name, title = `Move ${name} to a stack`, close, done }: { name?: string; title?: string; close: () => void; done: (id: string) => void }) {
   const [making, setMaking] = useState(false);
   if (making) return <NewStack close={() => setMaking(false)} done={done} />;
   return (
-    <Sheet title={`Move ${name} to a stack`} close={close}>
+    <Sheet title={title} close={close}>
       <div class="choices">{state.stacks.map((x) => <button class="btn quiet to" onClick={() => done(x.id)}><b>{x.name}</b><small>{plural(size(x), 'card')}</small></button>)}
         <button class={state.stacks.length ? 'btn quiet' : 'btn'} onClick={() => setMaking(true)}>New stack</button></div>
     </Sheet>
@@ -99,8 +100,9 @@ export function StackView({ stack, spot, back, scan, openPage }: { stack: Stack;
         <button class="btn quiet small" onClick={() => setEditing(true)}>Edit</button></header>
       <HeldValue where="stack" slots={stack.items.flatMap(({ slot, count }) => Array<Slot>(count).fill(slot))} />
       <div class="row stack-add"><button class="btn" onClick={() => { update((s) => { s.target = stack.id; }); scan(); }}>Scan cards in</button>
+        <button class="btn quiet" onClick={() => { scanMany(stack.id); update((s) => { s.target = stack.id; }); scan(); }}>Multi add</button>
         <button class="btn quiet" onClick={() => setAdding(true)}>Pick a card</button></div>
-      {!n && <p class="hint">Nothing here yet. Lay cards out side by side and scan them all at once, or show the camera one at a time.</p>}
+      {!n && <p class="hint">Nothing here yet. Lay cards out side by side and scan them all at once, or use Multi add and show them one after another.</p>}
       {stack.items.length > 5 && <div class="filters">
         <input type="search" placeholder="Name, number or set" aria-label="Search this stack" value={text} onInput={(e) => setText(e.currentTarget.value)} />
         <select class="full" aria-label="Order" value={sort} onChange={(e) => setSort(e.currentTarget.value as typeof sort)}>{SORTS.map(([v, t]) => <option value={v}>{t}</option>)}</select></div>}

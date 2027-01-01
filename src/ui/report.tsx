@@ -11,11 +11,11 @@ export const VERSION = __VERSION__;
 
 async function details(): Promise<string> {
   const ua = (navigator as any).userAgentData, more = await ua?.getHighEntropyValues?.(['model', 'platformVersion']).catch(() => null);
-  const s = scanner.status, { find, read, of } = scanner.pace;
+  const s = scanner.status;
   return [`Bindr: ${VERSION}${PAGE ? ', test page' : installed() ? ', installed' : ', in the browser'}`,
     more?.model && `Phone: ${more.model}, ${ua.platform} ${more.platformVersion}`,
     `Browser: ${navigator.userAgent}`, `Screen: ${innerWidth} × ${innerHeight}`,
-    `Scanner: ${s.state === 'ready' ? `${s.device === 'webgpu' ? 'graphics chip' : 'processor'}${find ? `, ${Math.round(find)} ms to find, ${Math.round(read)} ms a card (${of.map(Math.round).join(' + ')})` : ''}` : s.state}`,
+    `Scanner: ${s.state === 'ready' ? `${s.device === 'webgpu' ? 'graphics chip' : 'processor'}${scanner.speed && `, ${scanner.speed}`}` : s.state}`,
     `Scans: ${state.languages.join(', ')}`, `Cards: ${held(state).reduce((n, x) => n + x.count, 0)}`,
     errors.length && `Errors: ${errors.join(' | ')}`].filter(Boolean).join('\n');
 }

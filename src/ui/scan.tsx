@@ -10,6 +10,7 @@ import { scanner } from '../scanner';
 import { append, asPages, pageOf, seats, type Scanned, type Seat } from '../fill';
 import { pile, rescanned, state, update, type Binder, type Slot } from '../store';
 import { centre, contains, heightOf, widthOf, type Quad } from '../vision/geometry';
+import { Bulk } from '../vision/bulk';
 import { inferGrid, snapSize, soloCard } from '../vision/grid';
 import type { Seen } from '../vision/worker';
 import { AddTo, NewBinder, placeCard, toStack, WrongSize } from './binders';
@@ -19,7 +20,7 @@ import { FillSheet, holder, WentTo } from './fill';
 import { wanted } from './goal';
 import { Picker } from './picker';
 import { copies, places, whereIn } from '../places';
-import { NewStack } from './stacks';
+import { NewStack, PickStack } from './stacks';
 import { Places, type OpenPage } from './places';
 
 /** Below this the picture isn't a card we know (a foreign print, a card back, glare). */
@@ -38,7 +39,13 @@ type Mode = 'off' | 'live' | 'photo';
  * What was being scanned when another tab was opened, to come back to it. The
  * camera itself is off meanwhile. `cards`: the card list then, as a view refers to cards by place.
  */
-let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[]; piled: number[]; held: ImageBitmap | null } | null = null;
+let left: { mode: Mode; photo: ImageBitmap | null; sample: Sample | null; view: View; fixes: Map<number, Fix>; cards: Card[]; piled: number[]; held: ImageBitmap | null; many: Many | null } | null = null;
+
+/** Every card shown goes into this stack by itself. */
+interface Many { stack: string; /** what was added, newest last */ log: Slot[]; seen: Bulk }
+let wish: string | null = null;
+/** The next time the scanner opens, it adds cards to this stack. */
+export const scanMany = (stack: string) => { wish = stack; };
 
 export function Scan({ openPage }: { openPage: OpenPage }) {
   const [, bump] = useState(0);
@@ -46,11 +53,12 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const [back] = useState(left);
   /** a photo's cards are still good, and a held page's, unless the languages changed */
   const same = (back?.mode === 'photo' || !!back?.held) && back.view.cards.length > 0 && back.cards === cards;
-  const [mode, setMode] = useState<Mode>(back?.sample && !same ? 'off' : back?.mode ?? 'off');
+  const [many, setMany] = useState<Many | null>(() => { const w = wish; wish = null; return w ? { stack: w, log: [], seen: new Bulk() } : back?.many ?? null; });
+  const [mode, setMode] = useState<Mode>(many ? 'live' : back?.sample && !same ? 'off' : back?.mode ?? 'off');
   const [photo, setPhoto] = useState<ImageBitmap | null>(back?.photo ?? null);
   const seenPhoto = useRef(same ? back!.photo : null);
   /** The live view stopped at this picture, to go over the page without holding the phone still. */
-  const [page, setPage] = useState<ImageBitmap | null>(same ? back!.held : null), [reading, setReading] = useState(false);
+  const [page, setPage] = useState<ImageBitmap | null>(same && !many ? back!.held : null), [reading, setReading] = useState(false);
   /** how sharp the last few live frames were */ const crisp = useRef<number[]>([]);
   const stopped = useRef(!!page), stillPage = useRef<HTMLCanvasElement>(null);
   const [camError, setCamError] = useState('');
@@ -76,11 +84,11 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   const fresh = useRef(false);
   // another photo, or another go with the camera, numbers its cards from 1 again
   useEffect(() => { if (fresh.current) setPiled([]); fresh.current = true; }, [mode, photo]);
-  const [stacking, setStacking] = useState(false);
+  const [stacking, setStacking] = useState<boolean | 'many'>(false), [choosing, setChoosing] = useState<'many' | null>(null);
   const [torch, setTorch] = useState<boolean | null>(null);
   const [samples, setSamples] = useState<Sample[]>([]);
-  const [sample, setSample] = useState<Sample | null>(back?.sample ?? null);
-  left = { mode, photo, sample, view, fixes, cards, piled, held: page };
+  const [sample, setSample] = useState<Sample | null>(many ? null : back?.sample ?? null);
+  left = { mode, photo, sample, view, fixes, cards, piled, held: page, many };
   useEffect(() => { if (PAGE) fetch(file('samples/scans.json')).then((r) => r.json()).then(setSamples, () => {}); }, []);
   const status = scanner.status;
 
@@ -176,7 +184,17 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     return () => { off = true; setReading(false); };
   }, [mode, photo, status.state]);
 
-  useEffect(() => { if (mode !== 'live') letGo(); }, [mode]);
+  useEffect(() => { if (mode !== 'live') { letGo(); setMany(null); } }, [mode]);
+  const addMany = (slots: Slot[]) => {
+    toStack(many!.stack, slots); navigator.vibrate?.(30);
+    setMany((m) => m && { ...m, log: [...m.log, ...slots] });
+  };
+  useEffect(() => {
+    if (!many || mode !== 'live' || picking !== null) return;
+    if (!state.stacks.some((x) => x.id === many.stack)) return setMany(null);
+    const slots = many.seen.next(view.cards, performance.now()).map(slotFor).filter((s): s is Slot => !!s && !s.missing);
+    if (slots.length) addMany(slots);
+  }, [view]);
   useEffect(() => { setOne(null); setAsPage(false); setAdded(null); streak.current = 0; }, [mode, photo]);
   // one card or a page? a live view has to say the same thing three times, so sweeping over a page doesn't flicker
   useEffect(() => {
@@ -229,20 +247,25 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   };
   const shift = inOrder(items.flatMap((it, i) => (it.card ? [{ at: pocketNo(grid.cells[i]), dex: it.card.dex }] : [])));
   const needs = items.map((it, i) => (it.slot?.missing && shift !== null && nameOf(pocketNo(grid.cells[i]) + shift) ? pocketNo(grid.cells[i]) + shift : null));
+  const counted = items.map((i) => !!many?.seen.has(i.c.id));
   const isWanted = useMemo(wanted, [state]);
   const hunt = items.map((i) => !!i.card && isWanted(i.card.key, i.slot?.variant, i.card.dex)), hunted = hunt.filter(Boolean).length;
   const target = state.binders.find((b) => b.id === state.target) ?? null, stack = state.stacks.find((x) => x.id === state.target) ?? null;
 
   // the overlay: drawn every frame, easing between answers so outlines glide
-  const latest = useRef({ items, needs, hunt, view, solo: false }); latest.current = { items, needs, hunt, view, solo: !!one && !asPage };
+  const shine = many ? counted : hunt;
+  const latest = useRef({ items, needs, hunt: shine, view, solo: false, many: false }); latest.current = { items, needs, hunt: shine, view, solo: !many && !!one && !asPage, many: !!many };
   useEffect(() => {
     if (mode === 'off') return;
     const eased = new Map<number, number[]>();
-    let raf = 0;
+    let raf = 0, drawn = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
+      // the scanner needs the graphics chip more than the outlines do
+      if (performance.now() - drawn < 30) return;
+      drawn = performance.now();
       const cv = canvas.current; if (!cv) return;
-      const { items, needs, hunt, view, solo } = latest.current;
+      const { items, needs, hunt, view, solo, many } = latest.current;
       const r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
       if (cv.width !== Math.round(W * r)) cv.width = Math.round(W * r);
       if (cv.height !== Math.round(H * r)) cv.height = Math.round(H * r);
@@ -253,10 +276,10 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       for (const id of eased.keys()) if (!ids.has(id)) eased.delete(id);
       for (const [n, { c, slot, card }] of items.entries()) {
         const goal = c.quad.flat(), now = eased.get(c.id) ?? goal;
-        const next = now.map((v, i) => v + (goal[i] - v) * 0.35);
+        const next = now.map((v, i) => v + (goal[i] - v) * 0.5);
         eased.set(c.id, next);
         const q = [0, 2, 4, 6].map((i) => put(next[i], next[i + 1])) as Quad;
-        label(g, q, slot, card, c.looks > 0, nameOf(needs[n]), hunt[n], solo);
+        label(g, q, slot, card, c.looks > 0, nameOf(needs[n]), hunt[n], solo, many ? 'Added' : 'Wanted');
       }
     };
     draw();
@@ -386,6 +409,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   };
 
   const start = (m: 'live') => { setSample(null); setCamError(''); setView(NOTHING); scanner.start(); setMode(m); };
+  const goMany = (id: string) => { setMany({ stack: id, log: [], seen: new Bulk() }); setToast(null); setOne(null); update((s) => { s.target = id; }); if (mode !== 'live') start('live'); };
   const openSample = async (s: Sample) => {
     try {
       const bitmap = await createImageBitmap(await (await fetch(file(s.photo))).blob());
@@ -424,11 +448,14 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         {camError && <p class="error" role="alert">{camError}</p>}
         <button class="btn big" onClick={() => start('live')}>{PAGE ? 'Scan with the camera' : 'Start scanning'}</button>
         <PhotoButton text="Scan a photo" />
+        <button class="btn quiet" onClick={() => (state.stacks.length ? setChoosing : setStacking)('many')}>Multi add to a stack</button>
         {samples.length > 0 && <details class="options samples"><summary><span>Already scanned pages</span></summary><div>{samples.map((s) => (
           <button key={s.name} onClick={() => openSample(s)}><img src={file(s.photo)} alt="" loading="lazy" /><span>{s.name}</span></button>))}</div></details>}
         <p class="hint">The first scan downloads the card scanner, about {40 + LANGUAGES.filter((l) => state.languages.includes(l[0])).reduce((s, l) => s + l[3], 0)} MB. After that it is stored on your phone. Choose the languages it knows in Settings.</p>
         {!state.binders.length && !state.stacks.length && <InstallCard />}
       </div>
+      {choosing && <PickStack title="Multi add to a stack" close={() => setChoosing(null)} done={(id) => { setChoosing(null); goMany(id); }} />}
+      {stacking && <NewStack close={() => setStacking(false)} done={(id) => { setStacking(false); goMany(id); }} />}
     </main>
   );
 
@@ -444,7 +471,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       setPiled((l) => l.filter((i) => !ids.includes(i))); setToast(null);
     } });
   };
-  const single = one && !asPage ? { c: one, slot: slotFor(one), card: cardFor(one) } : null;
+  const single = one && !asPage && !many ? { c: one, slot: slotFor(one), card: cardFor(one) } : null;
   const put = async (id: string) => {
     const { c, slot, card } = single!;
     if (saving.current) return;
@@ -455,7 +482,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     } finally { saving.current = false; }
   };
   const kept = open !== null && held.current?.id === open ? held.current : null;
-  const openItem = items.find((i) => i.c.id === open) ?? (kept && { c: kept, slot: slotFor(kept), card: cardFor(kept) }), pickItem = items.find((i) => i.c.id === picking) ?? (single?.c.id === picking ? single : undefined);
+  const openItem = items.find((i) => i.c.id === open) ?? (kept && { c: kept, slot: slotFor(kept), card: cardFor(kept) }), pickItem = items.find((i) => i.c.id === picking) ?? (single?.c.id === picking ? single : many && one?.id === picking ? { c: one, slot: null, card: null } : undefined);
   const replaces = openItem?.card ? state.binders.map((b) => ({ b, spot: spotFor(b, openItem.card, openItem.slot?.variant) })).filter((x) => x.spot.why === 'kept') : [];
   return (
     <main class="scan">
@@ -463,7 +490,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       <canvas ref={canvas} class="overlay" onPointerDown={down} onPointerUp={up} onPointerCancel={() => { clearTimeout(press.current?.timer); press.current = null; }} onContextMenu={(e) => e.preventDefault()} />
       <div class="scan-top">
         <button class="round" aria-label="Stop scanning" onClick={() => { setMode('off'); setView(NOTHING); }}>✕</button>
-        {single ? <div class="sum"><b>Single card</b><small>{added?.id === single.c.id ? 'Show the next one' : single.card ? 'Add it below' : 'Hold it steady'}</small></div> : <div class="sum" aria-live="off"><b>{known.length || blanks ? sum.text : 'Looking…'}</b>
+        {many ? <div class="sum"><b>Multi add</b><small>{view.cards.length ? 'Keep them coming' : 'Show a card'}</small></div> : single ? <div class="sum"><b>Single card</b><small>{added?.id === single.c.id ? 'Show the next one' : single.card ? 'Add it below' : 'Hold it steady'}</small></div> : <div class="sum" aria-live="off"><b>{known.length || blanks ? sum.text : 'Looking…'}</b>
           <small>{view.cards.length ? `${known.length} of ${view.cards.length - blanks} cards${hunted ? ` · ${hunted} wanted` : ''}${blanks ? ` · ${blanks} to find` : ''}${grid.cols ? ` · ${grid.cols} × ${grid.rows}` : ''}` : 'Show a page, or one card up close'}</small>{known.length > 0 && from && <small>{from}</small>}</div>}
         {page && <span class="held">Snapshot</span>}
         {torch !== null && !page && <button class={`round${torch ? ' on' : ''}`} aria-label="Light" aria-pressed={torch} onClick={() => {
@@ -474,10 +501,15 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       {!sample && status.state === 'loading' && <div class="load"><p>{status.share < 1 ? 'Downloading the card scanner' : 'Starting the card scanner'}</p><div class="bar"><i style={{ width: `${status.share * 100}%` }} /></div></div>}
       {!sample && status.state === 'failed' && <div class="load" role="alert"><p>The scanner did not start.</p><small>{status.message}</small><button class="btn" onClick={() => scanner.retry()}>Try again</button></div>}
       {toast && <div class="toast" role="status"><span>{toast.text}</span>{toast.undo && <button class="text-btn" onClick={toast.undo}>Undo</button>}{toast.go && <button class="text-btn" onClick={toast.go}>View</button>}</div>}
-      {single ? <SingleCard {...single} hunted={!!single.card && isWanted(single.card.key, single.slot?.variant, single.card.dex)} target={target ?? stack}
+      {many ? <ManyCards many={many} name={state.stacks.find((x) => x.id === many.stack)?.name ?? ''} odd={one && one.looks >= 6 && !many.seen.has(one.id) ? one : null}
+        choose={setPicking} more={() => addMany(many.log.slice(-1))}
+        undo={() => { update((s) => { const x = s.stacks.find((y) => y.id === many.stack); if (x) pile(x, many.log.slice(-1), -1); }); setMany({ ...many, log: many.log.slice(0, -1) }); }}
+        finish={(variant) => { const was = many.log[many.log.length - 1], to = { ...was, variant }; update((s) => { const x = s.stacks.find((y) => y.id === many.stack); if (x) { pile(x, [was], -1); pile(x, [to]); } }); setMany({ ...many, log: [...many.log.slice(0, -1), to] }); }}
+        done={() => { const id = many.stack; setMany(null); left!.many = null; openPage(id, 0); }} />
+      : single ? <SingleCard {...single} hunted={!!single.card && isWanted(single.card.key, single.slot?.variant, single.card.dex)} target={target ?? stack}
         added={added?.id === single.c.id ? added : null} again={() => setAdded(null)}
         finish={(variant) => { fix(single.c.id, { variant }); setAdded(null); }} choose={() => setPicking(single.c.id)}
-        put={put} pocket={(start) => stack ? setAdded({ id: single.c.id, text: toStack(start, [single.slot!]), go: () => openPage(start, 0) }) : setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id, start })} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
+        many={stack && mode === 'live' ? () => goMany(stack.id) : undefined} put={put} pocket={(start) => stack ? setAdded({ id: single.c.id, text: toStack(start, [single.slot!]), go: () => openPage(start, 0) }) : setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id, start })} other={() => setAdding({ slot: single.slot!, card: single.card, photo: oneShot.current, id: single.c.id })}
         openPage={openPage} all={() => setCopies(single.card)} page={() => setAsPage(true)} next={mode === 'photo' ? <PhotoButton text="Next photo" /> : null} />
       : <div class="scan-foot">
         {known.length > 0 && !toast && !reading && <p class="hint">{page ? 'You can move the phone now. ' : ''}Tap a card to change its finish. Hold it for details or to add just that card.</p>}
@@ -494,6 +526,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
           : <button class="btn" disabled={reading || (!known.length && !blanks)} onClick={save}>Save page</button>}
           {mode === 'photo' && !sample && <PhotoButton text="Next photo" />}
         </div>
+        {stack && mode === 'live' && !page && !reading && <button class="text-btn many-on" onClick={() => goMany(stack.id)}>Multi add: count every card I show</button>}
       </div>}
       {wrong && <WrongSize binder={wrong} size={size} close={() => setWrong(null)} use={(id) => { setWrong(null); savePage(id); }} make={() => { setWrong(null); setMaking(true); }} />}
       {making && <NewBinder size={grid.rows ? size : undefined} close={() => setMaking(false)} done={(id) => { setMaking(false); const b = state.binders.find((x) => x.id === id); if ((frozen.current || known.length || blanks) && b) trySave(b); }} />}
@@ -518,15 +551,33 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         setAdding(null); navigator.vibrate?.(30);
       }} />}
       {pickItem && <Picker dex={needs[items.indexOf(pickItem)]} suggestions={pickItem.c.matches.map((m) => cards[m.card])} close={() => setPicking(null)}
-        pick={(slot) => { fix(pickItem.c.id, { slot, variant: slot.variant }); setPicking(null); }} />}
+        pick={(slot) => { if (many) { many.seen.name(pickItem.c, performance.now()); addMany([slot]); return setPicking(null); } fix(pickItem.c.id, { slot, variant: slot.variant }); setPicking(null); }} />}
     </main>
   );
 }
 
+/** Cards going into a stack one after another, with a way to put the last one right. */
+function ManyCards({ many, name, odd, choose, more, undo, finish, done }: {
+  many: Many; name: string; /** a card it can't name */ odd: Seen | null; choose: (id: number) => void; more: () => void; undo: () => void; finish: (variant: string) => void; done: () => void;
+}) {
+  const last = many.log[many.log.length - 1], card = byKey.get(last?.card ?? ''), n = many.log.length;
+  return (
+    <section class="scan-foot one" aria-label="Multi add">
+      <div class="many-sum"><span>{name}</span><b key={n}>{n} added</b><span>{n > 0 && total(many.log.map((s) => slotPrice(s, (k) => byKey.get(k)))).text}</span></div>
+      {last ? <div class="one-top" role="status"><div><b>{card?.name ?? last.manual?.name}</b><small>{card ? `${setName(card)} · ${card.number}` : last.manual?.set}</small></div><div class="one-price"><PriceTag slot={last} /></div></div>
+        : <p class="hint">Show cards one after another, or lay a few out side by side. Each one is added by itself.</p>}
+      {card && card.variants.length > 1 && <div class="one-finish" role="radiogroup" aria-label="Finish">{card.variants.map((v) =>
+        <button key={v.id} role="radio" aria-checked={v.id === last.variant} class={v.id === last.variant ? 'on' : ''} onClick={() => finish(v.id)}>{v.label}</button>)}</div>}
+      <div class="row">{last && <><button class="btn quiet" onClick={undo}>Undo</button><button class="btn quiet" onClick={more}>One more</button></>}<button class="btn" onClick={done}>Done</button></div>
+      {odd && <div class="one-more"><span>Can’t name this one.</span><button class="text-btn" onClick={() => choose(odd.id)}>Choose the card</button></div>}
+    </section>
+  );
+}
+
 /** What the scanner shows for one card at a time: everything about it, and one tap to file it. */
-function SingleCard({ c, card, slot, hunted, target, added, again, finish, choose, put, pocket, other, page, next, openPage, all }: {
+function SingleCard({ c, card, slot, hunted, target, added, again, finish, choose, many, put, pocket, other, page, next, openPage, all }: {
   c: Seen; card: Card | null; slot: Slot | null; hunted: boolean; target: { id: string; name: string } | null; added: { text: string; go: () => void } | null; again: () => void;
-  finish: (variant: string) => void; choose: () => void; put: (binder: string) => void; /** choose the pocket */ pocket: (binder: string) => void; other: () => void; page: () => void; next: ComponentChildren;
+  finish: (variant: string) => void; choose: () => void; /** add every card shown */ many?: () => void; put: (binder: string) => void; /** choose the pocket */ pocket: (binder: string) => void; other: () => void; page: () => void; next: ComponentChildren;
   openPage: OpenPage; /** list every copy held */ all: () => void;
 }) {
   const spots = slot ? state.binders.map((b) => ({ b, spot: spotFor(b, card, slot.variant) })) : [];
@@ -549,7 +600,7 @@ function SingleCard({ c, card, slot, hunted, target, added, again, finish, choos
           <button class={`btn${kept.length || target ? ' quiet' : ''}`} onClick={other}>{kept.length || target ? 'Somewhere else' : 'Add to binder'}</button></div>
         : c.looks > 0 && <button class="btn wide" onClick={choose}>Choose the card</button>}
       <div class="one-more">{slot && !added && <button class="text-btn" onClick={choose}>Wrong card?</button>}
-        {!added && <button class="text-btn" onClick={page}>It’s a binder page</button>}{next}</div>
+        {!added && <button class="text-btn" onClick={page}>It’s a binder page</button>}{many && <button class="text-btn" onClick={many}>Multi add</button>}{next}</div>
     </section>
   );
 }
@@ -579,7 +630,7 @@ function clip(g: CanvasRenderingContext2D, s: string, max: number) {
   return s.trimEnd() + '…';
 }
 
-function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Card | null, read: boolean, need?: string, hunted?: boolean, bare?: boolean) {
+function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Card | null, read: boolean, need?: string, hunted?: boolean, bare?: boolean, tag = 'Wanted') {
   const w = widthOf(q), h = heightOf(q), [cx, cy] = centre(q);
   g.beginPath(); q.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
   g.lineJoin = 'round'; const has = slot && !slot.missing;
@@ -604,9 +655,9 @@ function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Ca
   }
   if (hunted) {
     g.font = `600 ${12.5 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'left';
-    const tw = g.measureText('Wanted').width + 10 * s;
+    const tw = g.measureText(tag).width + 10 * s;
     g.fillStyle = '#8be8d4'; g.fillRect(-w / 2 + 1, -h / 2 + 1, tw, 18 * s);
-    g.fillStyle = '#14234f'; g.fillText('Wanted', -w / 2 + 1 + 5 * s, -h / 2 + 14 * s);
+    g.fillStyle = '#14234f'; g.fillText(tag, -w / 2 + 1 + 5 * s, -h / 2 + 14 * s);
   }
   const variant = card?.variants.find((v) => v.id === slot.variant)?.label ?? slot.manual?.language ?? '';
   const p = card ? priceOf(card, slot.variant!) : slotPrice(slot, () => undefined);

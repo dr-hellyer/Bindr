@@ -1,6 +1,6 @@
 import { loaded, sets, cards } from './catalog';
 import { state } from './store';
-import type { FromWorker, Spent, ToWorker } from './vision/worker';
+import type { FromWorker, Kind, Spent, ToWorker } from './vision/worker';
 
 export type Status =
   | { state: 'idle' } | { state: 'loading'; share: number }
@@ -11,7 +11,9 @@ type SeenMessage = Extract<FromWorker, { type: 'seen' }>;
 /** One scanner for the life of the page: loading it is the slow part. */
 class Scanner {
   status: Status = { state: 'idle' };
-  /** milliseconds lately: finding the cards in a frame, and reading one card */ pace = { find: 0, read: 0, /** of reading one: cutting out, recognising, looking up */ of: [0, 0, 0] as Spent };
+  /** the last photo or snapshot read, or else the last live picture: how many cards, and milliseconds */
+  pace: { reads: number; close: boolean; ms: number; find: number; spent: Spent } | null = null;
+  private trying?: (said: string[]) => void;
   onStatus: () => void = () => {};
   private worker?: Worker;
   private tryGpu = true;
@@ -28,15 +30,25 @@ class Scanner {
         if (data.done >= data.total) this.watch();
       } else if (data.type === 'ready') { clearTimeout(this.watchdog); this.set({ state: 'ready', device: data.device }); }
       else if (data.type === 'seen' && data.part) this.waiting[0]?.part?.(data);
-      else if (data.type === 'seen') { const n = data.reads; this.pace = { find: data.find, ...(n ? { read: (data.ms - data.find) / n, of: data.spent.map((x) => x / n) as Spent } : { read: this.pace.read, of: this.pace.of }) }; this.waiting.shift()?.done(data); }
+      else if (data.type === 'seen') { const { reads, ms, find, spent, close = false } = data; if (reads && (close || !this.pace?.close)) this.pace = { reads, close, ms, find, spent }; this.waiting.shift()?.done(data); }
+      else if (data.type === 'trial') { try { localStorage.setItem('bindr-chip', data.best); } catch { /* only for the next start */ } this.trying?.([...data.lines, `Quicker here: ${data.best === 'half' ? '16' : '32'} bit`]); this.stop(); }
       else if (data.type === 'cuts') this.cutting.shift()?.(new Map(data.pictures));
       else this.fail(data.message);
     };
     this.worker.onerror = (e) => this.fail(e.message || 'The scanner stopped.');
     this.send({ type: 'init', base: new URL(import.meta.env.BASE_URL, location.href).href, sets: Uint16Array.from(cards, (c) => c.set),
       languageOf: Uint8Array.from(sets, (s) => loaded.findIndex((l) => l.language === s.language)),
-      packs: loaded.filter((l) => state.languages.includes(l.language)), tryGpu: this.tryGpu });
+      packs: loaded.filter((l) => state.languages.includes(l.language)), tryGpu: this.tryGpu, prefer: (() => { try { return (localStorage.getItem('bindr-chip') as Kind) ?? undefined; } catch { return undefined; } })() });
   }
+
+  /** In words, for the settings and problem reports. */
+  get speed(): string {
+    const p = this.pace; if (!p) return '';
+    const s = (x: number) => (x / 1000).toFixed(1);
+    return `${p.close ? 'last snapshot or photo' : 'last live picture'}: ${p.reads} read in ${s(p.ms)} s (get picture ${s(p.spent.get)}, find ${s(p.find - Math.min(p.find, p.spent.get))}, cut out ${s(p.spent.cut)}, recognise ${s(p.spent.think)}, look up ${s(p.spent.look)})`;
+  }
+  /** Times both kinds of model and uses the quicker from now on. */
+  trial(): Promise<string[]> { return new Promise((done) => { this.trying = done; this.send({ type: 'trial' }); }); }
 
   /** A graphics driver can stall for good while starting. Give it a while, then do without it. */
   private watch() {
