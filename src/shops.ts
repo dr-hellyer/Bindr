@@ -6,7 +6,7 @@ import { state } from './store';
 
 export interface Shop { name: string; url: string }
 /** Sites to check a price on, as opposed to those Bindr's own prices come from. */
-export type Site = 'pricecharting' | 'ebay';
+export type Site = 'pricecharting' | 'ebay' | 'skwiz';
 
 const EBAY: Record<string, string> = { USD: 'com', CAD: 'ca', GBP: 'co.uk', AUD: 'com.au' };
 const ebay = (words: string, more = '') => `https://www.ebay.${EBAY[state.currency] ?? 'com'}/sch/i.html?_nkw=${encodeURIComponent(words)}${more}`;
@@ -20,6 +20,8 @@ function words(card: Card, variant?: string): string {
 export const sold = (card: Card, variant?: string): (Shop & { id: Site })[] => [
   { id: 'ebay', name: 'eBay sold', url: ebay(words(card, variant), '&LH_Sold=1&LH_Complete=1') },
   { id: 'pricecharting', name: 'PriceCharting', url: `https://www.pricecharting.com/search-products?type=prices&q=${encodeURIComponent(words(card, variant))}` },
+  // Australian sold prices. Its terms allow no copying of them, so a link is all there can be
+  ...(state.currency === 'AUD' || state.check === 'skwiz' ? [{ id: 'skwiz' as const, name: 'SKWIZ', url: `https://skwiz.com.au/?q=${encodeURIComponent(`${card.name} ${card.number}`)}` }] : []),
 ];
 
 type Entry = [tcgplayer: number, cardmarket: number, other?: Record<string, [number, number]>];

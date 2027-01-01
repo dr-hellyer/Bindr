@@ -33,7 +33,7 @@ export function Settings({ showTour, back }: { showTour: () => void; back: () =>
         <label>Currency<select value={state.currency} onChange={(e) => { const v = e.currentTarget.value; update((s) => { s.currency = v; }); }}>
           {['USD', 'CAD', 'EUR', 'GBP', 'AUD', 'NZD', 'JPY'].map((c) => <option>{c}</option>)}</select></label>
         <label>Check prices on<select value={state.check} onChange={(e) => { const v = e.currentTarget.value as typeof state.check; update((s) => { s.check = v; }); }}>
-          <option value="both">Small links to both</option><option value="pricecharting">PriceCharting</option><option value="ebay">eBay sold</option></select></label>
+          <option value="both">Small links to each</option><option value="pricecharting">PriceCharting</option><option value="ebay">eBay sold</option><option value="skwiz">SKWIZ (Australian sales)</option></select></label>
         <p class="hint">Puts a button for that site on a card's details. It opens the site with the card already searched; prices shown in Bindr still come from the price source.{PAGE && ' This test page uses prices from 29 December 2026.'}</p>
         <fieldset><legend>Languages to scan</legend>
           <div class="langs">{LANGUAGES.filter((l) => !PAGE || PAGE_LANGUAGES.includes(l[0])).map(([id, name, , mb]) => { const on = state.languages.includes(id); return (

@@ -40,7 +40,7 @@ With nine cards in view, a collector number is only a few pixels tall, foil glar
 - A card in a language that is off is left for you to pick, or named as its twin in one that is on.
 - **Finish is not detected.** A card starts as its standard copy; tap it for holo, reverse holo, 1st Edition and so on.
 - **Same-art reprints** can come out as the wrong set. Hold the card to choose another.
-- **Prices** are CardCorpus's daily TCGplayer and Cardmarket figures, for ungraded cards. eBay sold and PriceCharting are links.
+- **Prices** are CardCorpus's daily TCGplayer and Cardmarket figures, for ungraded cards. eBay sold, PriceCharting and SKWIZ are links.
 - **Storage** is this browser only. Use Settings > Save backup.
 
 ## Updating the cards
