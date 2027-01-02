@@ -50,7 +50,7 @@ class Scanner {
   get speed(): string {
     const p = this.pace; if (!p) return '';
     const s = (x: number) => (x / 1000).toFixed(1);
-    return `${p.close ? 'last snapshot or photo' : 'last live picture'}: ${p.reads} read in ${s(p.ms)} s (get picture ${s(p.spent.get)}, find ${s(p.find - Math.min(p.find, p.spent.get))}, cut out ${s(p.spent.cut)}, recognise ${s(p.spent.think)}, look up ${s(p.spent.look)})`;
+    return `${p.close ? 'last snapshot or photo' : 'last live picture'}: ${p.reads} read in ${s(p.ms)} s (get picture ${s(p.spent.get)}, find ${s(p.find - Math.min(p.find, p.spent.get))}, cut out ${s(p.spent.cut)}, recognise ${s(p.spent.think)}, look up ${s(p.spent.look)})${p.spent.lots.length > 1 ? `. Each four: ${p.spent.lots.join(', ')} ms` : ''}`;
   }
   /** Times both kinds of model and uses the quicker from now on. */
   trial(): Promise<string[]> { return new Promise((done) => { this.trying = done; this.send({ type: 'trial' }); }); }

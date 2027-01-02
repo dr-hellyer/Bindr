@@ -109,6 +109,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
         if (off) return stream.getTracks().forEach((t) => t.stop());
         video.current!.srcObject = stream;
         await video.current!.play();
+        if (stopped.current) video.current!.pause();
         const caps = stream.getVideoTracks()[0].getCapabilities?.() as { torch?: boolean } | undefined;
         setTorch(caps?.torch ? false : null);
       } catch (e) {
@@ -137,6 +138,8 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
           crisp.current = [...crisp.current.slice(-7), sharpness(now)];
           const seen = await scanner.scan(now, false);
           if (!off && !stopped.current) setView(seen);
+          // all known: look less often, or the phone gets hot and slows down
+          if (!seen.reads && seen.cards.length) await new Promise((r) => setTimeout(r, 200));
         } catch { return; }
       }
     })();
@@ -165,6 +168,11 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
     } catch { letGo(); setToast({ text: 'The scanner got stuck and was restarted. Take the snapshot again.' }); } finally { setReading(false); }
   };
   const letGo = () => { stopped.current = false; setPage(null); };
+  // behind a held page the camera's picture need not be drawn: that takes the graphics chip from the scanner
+  useEffect(() => {
+    const v = video.current; if (!v || mode !== 'live' || v.readyState < 2) return;
+    if (page) v.pause(); else if (v.paused) v.play().catch(() => {});
+  }, [page, mode]);
   useEffect(() => {
     const c = stillPage.current; if (!page || !c) return;
     c.width = page.width; c.height = page.height; c.getContext('2d')!.drawImage(page, 0, 0);
@@ -258,15 +266,17 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
   useEffect(() => {
     if (mode === 'off') return;
     const eased = new Map<number, number[]>();
-    let raf = 0, drawn = 0;
+    let raf = 0, drawn = 0, drew: unknown, moving = false;
     const draw = () => {
       raf = requestAnimationFrame(draw);
       // the scanner needs the graphics chip more than the outlines do
       if (performance.now() - drawn < 30) return;
-      drawn = performance.now();
       const cv = canvas.current; if (!cv) return;
+      const r = Math.min(2, devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
+      // nothing new to show, and no outline on its way: leave the screen as it is
+      if (drew === latest.current && !moving && cv.width === Math.round(W * r) && cv.height === Math.round(H * r)) return;
+      drawn = performance.now(); drew = latest.current; moving = false;
       const { items, needs, hunt, view, solo, many } = latest.current;
-      const r = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
       if (cv.width !== Math.round(W * r)) cv.width = Math.round(W * r);
       if (cv.height !== Math.round(H * r)) cv.height = Math.round(H * r);
       const g = cv.getContext('2d')!;
@@ -277,6 +287,7 @@ export function Scan({ openPage }: { openPage: OpenPage }) {
       for (const [n, { c, slot, card }] of items.entries()) {
         const goal = c.quad.flat(), now = eased.get(c.id) ?? goal;
         const next = now.map((v, i) => v + (goal[i] - v) * 0.5);
+        if (next.some((v, i) => Math.abs(goal[i] - v) > 0.5)) moving = true;
         eased.set(c.id, next);
         const q = [0, 2, 4, 6].map((i) => put(next[i], next[i + 1])) as Quad;
         label(g, q, slot, card, c.looks > 0, nameOf(needs[n]), hunt[n], solo, many ? 'Added' : 'Wanted');
@@ -642,7 +653,7 @@ function label(g: CanvasRenderingContext2D, q: Quad, slot: Slot | null, card: Ca
   g.textBaseline = 'alphabetic';
   const s = Math.max(0.85, Math.min(1.5, w / 112)), pad = 6 * s, room = w - pad * 2;
   if (!slot) {
-    if (w > 60) { g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'center'; g.fillStyle = '#fff'; g.shadowColor = '#000'; g.shadowBlur = 6; g.fillText(read ? 'Tap to choose' : 'Reading…', 0, 4); }
+    if (w > 60) { g.font = `600 ${13 * s}px "Barlow Condensed", sans-serif`; g.textAlign = 'center'; /* an edge: a soft shadow is slow to draw */ g.strokeStyle = 'rgba(0,0,0,.75)'; g.lineWidth = 4; const say = read ? 'Tap to choose' : 'Reading…'; g.strokeText(say, 0, 4); g.fillStyle = '#fff'; g.fillText(say, 0, 4); }
     g.restore(); return;
   }
   if (slot.missing) {

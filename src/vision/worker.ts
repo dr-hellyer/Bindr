@@ -26,7 +26,7 @@ export type FromWorker =
   | { type: 'seen'; cards: Seen[]; width: number; height: number; ms: number; /** of which finding the cards */ find: number; /** cards read */ reads: number; spent: Spent; /** a photo or a held page */ close?: boolean; part?: boolean }
   | { type: 'trial'; lines: string[]; best: Kind };
 /** ms spent getting the picture, cutting out cards, recognising them and looking them up. The last two overlap. */
-export interface Spent { get: number; cut: number; think: number; look: number }
+export interface Spent { get: number; cut: number; think: number; look: number; /** each lot of four, in turn: a phone that gets hot slows down */ lots: number[] }
 /** Which numbers the graphics chip works with: 16 bits or 32. */
 export type Kind = 'half' | 'full';
 
@@ -247,7 +247,7 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   g.drawImage(bitmap, 0, 0);
   bitmap.close();
   g.getImageData(0, 0, 1, 1);
-  const spent: Spent = { get: performance.now() - t0, cut: 0, think: 0, look: 0 };
+  const spent: Spent = { get: performance.now() - t0, cut: 0, think: 0, look: 0, lots: [] };
   const { boxes, px, cw, ch, gain } = await detect(canvas, close ? 1280 : calm ? 640 : gpu ? 800 : 736);
   tracker.update(boxes);
   const paper = (t: Track) => isPaper(px, cw, ch, scaled(t.quad, gain), t.blank);
@@ -294,7 +294,7 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
       done?.();
       if (i + LOT < jobs.length) x = cutOut(jobs.slice(i + LOT, i + 2 * LOT));
       const prints = await going;
-      spent.think += end - t; reads += n;
+      spent.think += end - t; if (n === LOT) spent.lots.push(Math.round(end - t)); reads += n;
       done = () => each(i, prints);
     }
     done?.();

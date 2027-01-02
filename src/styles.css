@@ -70,6 +70,7 @@ input::placeholder { color: var(--soft); }
 .scan { position: fixed; inset: 0 0 var(--tabs); background: #1d3a8c; overflow: hidden; }
 .scan video, .scan .still, .overlay { position: absolute; inset: 0; width: 100%; height: 100%; }
 .scan video, .scan .still { object-fit: contain; }
+.scan video:has(+ .still) { visibility: hidden; }
 .overlay { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .scan-top { position: absolute; inset: calc(10px + env(safe-area-inset-top)) 12px auto; display: flex; gap: 10px; align-items: center; pointer-events: none; }
 .scan-top button { pointer-events: auto; }
