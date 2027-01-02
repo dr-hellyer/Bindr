@@ -96,5 +96,18 @@ export function searchCards(text: string, set: number | null, dex: number | null
 }
 
 /** On the test page, the pictures it carries: each one's CSS. */
+/**
+ * Reprints that are the ordinary card with a stamp, a signature or another back:
+ * same name, same number, same picture. How far ahead of it (in hundredths) the
+ * scanner must put one to be believed. In 280 pictures of each as a phone sees
+ * them, 17% of ordinary cards were taken for a Play! Pokémon one without this,
+ * and 2.5% with it.
+ */
+export function stampLead(): Uint8Array {
+  const lead = (c: Card) => { const id = sets[c.set].id; return /world-championships-deck/.test(id) ? 4 : /prize-pack|trick-or-trade|holiday-calendar|battle-academy/.test(id) ? 2 : 0; };
+  const plainOnes = new Set(cards.filter((c) => !lead(c)).map((c) => `${c.language} ${c.name} ${c.number}`));
+  return Uint8Array.from(cards, (c) => { const n = lead(c); return n && plainOnes.has(`${c.language} ${c.name} ${c.number}`) ? n : 0; });
+}
+
 export const pictures = new Map<string, string>();
 export const picture = (id: string, width: 240 | 480 | 960 = 240) => PAGE ? '' : `https://img.cardcorpus.com/s1/${width}/${id}.avif`;

@@ -10,7 +10,7 @@ import { DIM, Tracker, type Match, type Track } from './tracker';
 
 export interface Seen { id: number; quad: Quad; looks: number; matches: Match[]; /** a printed stand-in, not a card */ blank?: boolean }
 export type ToWorker =
-  | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean; /** the quicker one on this phone, if it was tried */ prefer?: Kind }
+  | { type: 'init'; base: string; sets: Uint16Array; languageOf: Uint8Array; /** see stampLead */ lead: Uint8Array; packs: { language: string; from: number }[]; tryGpu: boolean; /** the quicker one on this phone, if it was tried */ prefer?: Kind }
   /** times both kinds of model */
   | { type: 'trial' }
   /** `hold`: the live view stopped at this frame, so read it as closely as a photo, without losing what is known */
@@ -34,7 +34,7 @@ const post = (m: FromWorker) => (self as unknown as Worker).postMessage(m);
 const CONF = 0.25;
 
 let detector: ort.InferenceSession, matcher: ort.InferenceSession;
-let index: Index, setOf: Uint16Array, languageOf: Uint8Array, heads: Float32Array, ghost: Float32Array;
+let index: Index, setOf: Uint16Array, languageOf: Uint8Array, lead: Uint8Array, heads: Float32Array, ghost: Float32Array;
 let live = new Tracker();
 let gpu = false;
 /** How many cards to fingerprint per live frame; follows the phone's speed. */
@@ -79,8 +79,8 @@ async function fetchAll(base: string, names: string[]): Promise<ArrayBuffer[]> {
   }));
 }
 
-async function init({ base, sets, languageOf: of, packs, tryGpu, prefer }: Extract<ToWorker, { type: 'init' }>) {
-  setOf = sets; languageOf = of;
+async function init({ base, sets, languageOf: of, lead: ahead, packs, tryGpu, prefer }: Extract<ToWorker, { type: 'init' }>) {
+  setOf = sets; languageOf = of; lead = ahead;
   // the glue has to be its own file: extra threads start by loading it again
   ort.env.wasm.wasmPaths = { wasm: new URL(wasmUrl, self.location.href).href, mjs: new URL(glueUrl, self.location.href).href };
   ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
@@ -260,7 +260,7 @@ async function frame(bitmap: ImageBitmap, still: boolean, hold = false) {
   const t1 = performance.now();
   const answer = (part: boolean) => {
     const shown = tracker.tracks.filter((t) => t.missed <= 1);
-    const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf);
+    const settled = settle(shown.filter((t) => !t.doubt), setOf, languageOf, lead);
     post({
       type: 'seen', width: w, height: h, ms: performance.now() - t0, find: t1 - t0, reads, spent, close, part,
       cards: shown.map((t) => ({ id: t.id, quad: roll(t.quad, 0), looks: t.doubt ? 0 : t.blank ? Math.max(1, t.looks) : t.looks, matches: settled.get(t) ?? [], blank: t.blank && !t.doubt })),

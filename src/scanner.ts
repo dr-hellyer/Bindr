@@ -1,4 +1,4 @@
-import { loaded, sets, cards } from './catalog';
+import { loaded, sets, cards, stampLead } from './catalog';
 import { state } from './store';
 import type { FromWorker, Kind, Spent, ToWorker } from './vision/worker';
 
@@ -42,7 +42,7 @@ class Scanner {
     };
     this.worker.onerror = (e) => this.fail(e.message || 'The scanner stopped.');
     this.send({ type: 'init', base: new URL(import.meta.env.BASE_URL, location.href).href, sets: Uint16Array.from(cards, (c) => c.set),
-      languageOf: Uint8Array.from(sets, (s) => loaded.findIndex((l) => l.language === s.language)),
+      languageOf: Uint8Array.from(sets, (s) => loaded.findIndex((l) => l.language === s.language)), lead: stampLead(),
       packs: loaded.filter((l) => state.languages.includes(l.language)), tryGpu: this.tryGpu, prefer: (() => { try { return (localStorage.getItem('bindr-chip') as Kind) ?? undefined; } catch { return undefined; } })() });
   }
 
